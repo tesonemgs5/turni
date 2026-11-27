@@ -1,0 +1,63 @@
+// ═══════════════════════════════════════════════════════════════
+// 44-id-dispositivo.js — ID del dispositivo.
+// Ogni telefono/PC ha un ID fisso (D-XXXXXX), creato la prima volta e salvato in locale.
+//  - Finisce in ogni voce del Log, cosi' si vede da quale dispositivo e' partita l'azione.
+//  - Viaggia verso Supabase dentro l'intestazione X-Client-Info (gia' ammessa dal server): uno script SQL
+//    (dispositivo-id.sql) la scrive su ogni riga modificata (colonna modificato_da).
+//  - La sincronizzazione AUTOMATICA ignora le righe con il PROPRIO ID e prende solo quelle degli altri
+//    dispositivi; con «Sincronizza ora» (comando nelle Impostazioni) si prende tutto.
+// ═══════════════════════════════════════════════════════════════
+
+const CHIAVE = "turnipm_id_dispositivo";
+const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // senza lettere/cifre che si confondono (0/O, 1/I)
+const FORMATO = /^D-[A-Z0-9]{6}$/;
+let memoria = null;
+
+function genera() {
+  let s = "D-";
+  for (let i = 0; i < 6; i++) s += ALFABETO[Math.floor(Math.random() * ALFABETO.length)];
+  return s;
+}
+
+export function idDispositivo() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      let v = localStorage.getItem(CHIAVE);
+      if (!v || !FORMATO.test(v)) { v = genera(); localStorage.setItem(CHIAVE, v); }
+      return v;
+    }
+  } catch (e) { /* si ripiega sulla memoria */ }
+  if (!memoria) memoria = genera();
+  return memoria;
+}
+
+// Testo per l'intestazione X-Client-Info: lo script SQL ne ricava l'ID con "dev=<ID>".
+export function intestazioneDispositivo() {
+  return `turni-app dev=${idDispositivo()}`;
+}
+
+// Tabelle di get_changes che portano righe con "modificato_da".
+const TABELLE_RIGHE = ["events", "modelli", "calendars", "rotazioni", "colori", "gruppi"];
+
+// Sincronizzazione AUTOMATICA: toglie dalle novita' del server le righe scritte da QUESTO dispositivo
+// (sono gia' qui, il server ha solo il loro eco). Le righe di altri dispositivi, e quelle senza origine
+// nota (colonna assente / righe vecchie), restano. Le eliminazioni non hanno origine e restano.
+export function filtraModificheAltriDispositivi(ch, mioId) {
+  if (!ch || !mioId) return ch;
+  const out = { ...ch };
+  let scartate = 0;
+  for (const t of TABELLE_RIGHE) {
+    if (!Array.isArray(ch[t])) continue;
+    out[t] = ch[t].filter((r) => {
+      const mio = r && r.modificato_da === mioId;
+      if (mio) scartate++;
+      return !mio;
+    });
+  }
+  return { ...out, _scartateMie: scartate };
+}
+
+// Riga delle impostazioni (user_settings): vero se l'ultima scrittura e' di questo dispositivo.
+export function impostazioniScrittaDaMe(riga, mioId) {
+  return !!(riga && mioId && riga.modificato_da === mioId);
+}

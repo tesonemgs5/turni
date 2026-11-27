@@ -31,6 +31,7 @@ import { BackupPerModelloPulsante, StatoSync } from "./20-backup-modelli";
 import { BackupModelliConfigEStato } from "./22-backup-stato";
 import { SUPABASE_CONFIGURATO } from "./42-regola-supabase";
 import { tempoModelloDaOrari } from "./31-identita-modello";
+import { idDispositivo } from "./44-id-dispositivo";
 
 // Riga della lista Colori: mostra il pallino colore, etichetta, sottotitolo,
 // contatore di modelli che lo usano e (se applicabile) pulsanti per
@@ -1622,6 +1623,9 @@ export default function VistaModelli({ C }){
             setErroriSilenziatiVisibile(leggiErroriSilenziati());
           }
         }}>
+        <div style={{fontSize:11,color:T.sub,marginBottom:6}}>
+          📱 ID di questo dispositivo: <b>{idDispositivo()}</b> — compare in ogni voce del Log e dice da dove è partita l'azione.
+        </div>
         <div style={{fontSize:11,color:T.sub,marginBottom:12}}>
           Qui finisce tutto: ogni modifica salvata in locale (💾) con l'elenco preciso di cosa è
           cambiato, lo stato del backup su Supabase (☁️ ✓ copiato, 🕓 in coda, ⚠️ non riuscito: i dati restano comunque al sicuro in locale) e ogni
@@ -1708,7 +1712,7 @@ export default function VistaModelli({ C }){
                 return (
                   <div key={voce.id||i} style={{padding:"8px 0",borderBottom:`1px solid ${T.border}`}}>
                     <div style={{fontSize:10,color:T.sub,marginBottom:2}}>
-                      {/^Widget/i.test(voce.contesto||"") ? "🧩 " : /^Report/i.test(voce.contesto||"") ? "📊 " : op ? "💾 " : "⚠️ "}{new Date(voce.ts).toLocaleString("it-IT")} — <strong>{voce.contesto}</strong>
+                      {/^Widget/i.test(voce.contesto||"") ? "🧩 " : /^Report/i.test(voce.contesto||"") ? "📊 " : op ? "💾 " : "⚠️ "}{new Date(voce.ts).toLocaleString("it-IT")} — <strong>{voce.contesto}</strong>{voce.dispositivo ? ` · 📱 ${voce.dispositivo}` : ""}
                     </div>
                     <div style={{fontSize:12,color:T.text,wordBreak:"break-word"}}>
                       {voce.message || voce.messaggio}{voce.conteggio>1 && !voce.conteggi ? ` (×${voce.conteggio})` : ""}

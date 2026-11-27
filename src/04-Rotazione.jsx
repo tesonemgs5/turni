@@ -3,6 +3,7 @@ import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
 import { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
 import { impostaInclusioneModelloReport, statoInclusioneModelloReport } from "./27-report-modelli";
+import { idDispositivo } from "./44-id-dispositivo";
 
 export { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
 
@@ -1034,6 +1035,7 @@ export function segnalaErrore(error, contesto) {
     ts: new Date().toISOString(),
     contesto,
     message: error?.message || String(error || "Errore sconosciuto"),
+    dispositivo: idDispositivo(),
   };
   scriviLogErrori(voce);
   const silenziati = leggiErroriSilenziati();
@@ -1052,6 +1054,7 @@ export function segnalaErroreSoloLog(error, contesto) {
     ts: new Date().toISOString(),
     contesto,
     message: error?.message || String(error || "Errore sconosciuto"),
+    dispositivo: idDispositivo(),
   };
   scriviLogErrori(voce);
   console.error(`[${contesto}] (solo log)`, error);
@@ -1229,6 +1232,7 @@ export function registraAttivita(contesto, message, extra = {}) {
       idsFacoltativi: idsFac.slice(0, MAX_IDS_ATTESA),
       idsFacoltativiTot: nFac,
       origine: extra.origine || "locale",
+      dispositivo: idDispositivo(),
       inCoda: false,
       ...(extra.esito ? { esito: extra.esito } : {}),
     };

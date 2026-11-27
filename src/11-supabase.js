@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_CONFIGURATO } from './42-regola-supabase.js'
+import { intestazioneDispositivo } from './44-id-dispositivo.js'
 
 const env = (typeof import.meta !== 'undefined' && import.meta.env) || {}
 const supabaseUrl = env.VITE_SUPABASE_URL
@@ -36,6 +37,9 @@ function creaClientSpento() {
 
 export const supabase = SUPABASE_CONFIGURATO
   ? createClient(supabaseUrl, supabaseKey, {
+    // ID di questo dispositivo: il server lo registra su ogni riga che scriviamo (vedi dispositivo-id.sql).
+    // Si usa X-Client-Info, intestazione gia' ammessa dal server, per non rischiare blocchi CORS.
+    global: { headers: { 'X-Client-Info': intestazioneDispositivo() } },
     auth: {
       // Salva la sessione in localStorage: è quello che rende un dispositivo
       // "noto" anche offline, perché main.jsx la può rileggere subito senza rete.
