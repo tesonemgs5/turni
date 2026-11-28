@@ -8203,6 +8203,12 @@ const importsRecenti = useMemo(()=>{
   const activeReports = (store.reports||[]).filter(r=>r.active);
   const inactiveTypes = REPORT_TEMPLATES;
 
+  // Azioni sull'elenco dei report (aggiungi, togli, rinomina, riordina): finiscono subito nel Log (con l'ID del
+  // dispositivo) e lo stato del backup si aggiorna sulla stessa riga.
+  function logElencoReport(chiave, testo, dettagli){
+    try{ return registraAttivita("Report", testo, { chiave, dettagli, supabase:"n/a" }); }catch(e){ return null; }
+  }
+
   function addReport(type){
     const tmpl = REPORT_TEMPLATES.find(t=>t.type===type);
     if(!tmpl) return;
@@ -8214,7 +8220,8 @@ const importsRecenti = useMemo(()=>{
     };
     const newRep = [...(store.reports||[]), newReport];
     setStore(s=>({...s, reports:newRep}));
-    saveSettings({reports:newRep});
+    const vAdd = logElencoReport("report|elenco|aggiungi|"+newReport.id, `Aggiunto il report «${newReport.label}»`, [`Tipo: ${type}`, `Report in elenco: ${newRep.length}`]);
+    saveSettings({reports:newRep}, { voceLogId:vAdd, contesto:"Salvataggio report" });
     if(type==="turnazione"){
       const default6h15 = modelli.filter(m=>isModelloTurnazioneDefault(m)).map(m=>m.id);
       if(default6h15.length>0){
@@ -8226,29 +8233,32 @@ const importsRecenti = useMemo(()=>{
   }
 
   function removeReport(id){
+    const tolto = (store.reports||[]).find(r=>r.id===id);
     const newRep = (store.reports||[]).filter(r=>r.id!==id);
     setStore(s=>({...s, reports:newRep}));
-    saveSettings({reports:newRep});
+    const vDel = logElencoReport("report|elenco|togli|"+id, `Tolto il report «${tolto?.label||id}»`, [`Report rimasti in elenco: ${newRep.length}`]);
+    saveSettings({reports:newRep}, { voceLogId:vDel, contesto:"Salvataggio report" });
   }
 
   function renameReport(id, label){
+    const prima = (store.reports||[]).find(r=>r.id===id);
     const newRep = (store.reports||[]).map(r=>r.id===id?{...r,label}:r);
-    const tolto = (store.reports||[]).find(r=>r.id===id);
     setStore(s=>({...s, reports:newRep}));
-    saveSettings({reports:newRep});
+    const vRen = logElencoReport("report|elenco|rinomina|"+id, `Rinominato il report: «${prima?.label||""}» → «${label}»`, [`Nome attuale: ${label}`]);
+    saveSettings({reports:newRep}, { voceLogId:vRen, contesto:"Salvataggio report" });
   }
 
   function moveReport(id, dir){
     const reps = [...(store.reports||[])];
     const idx = reps.findIndex(r=>r.id===id);
-    const prima = (store.reports||[]).find(r=>r.id===id);
     if(idx===-1) return;
     const newIdx = dir==="up" ? idx-1 : idx+1;
     if(newIdx<0||newIdx>=reps.length) return;
     const [moved] = reps.splice(idx,1);
     reps.splice(newIdx,0,moved);
     setStore(s=>({...s, reports:reps}));
-    saveSettings({reports:reps});
+    const vMov = logElencoReport("report|elenco|sposta|"+id, `Spostato il report «${moved?.label||id}» ${dir==="up"?"in alto":"in basso"}`, [`Posizione: ${idx+1} → ${newIdx+1} di ${reps.length}`, `Ordine: ${reps.map(r=>r.label).join(" · ")}`]);
+    saveSettings({reports:reps}, { voceLogId:vMov, contesto:"Salvataggio report" });
   }
 
   function getConteggioConfig(reportId, reportType){
@@ -8282,6 +8292,7 @@ const importsRecenti = useMemo(()=>{
 
   // riepilogo (facoltativo): testo per il Log al posto della descrizione automatica (es. «ripristinato lo stato precedente»).
   function updateConteggioConfig(reportId, cfg, riepilogo){
+    ultimaModificaLocaleRef.current = Date.now();
     const tipo = (store.reports||[]).find(x=>x.id===reportId)?.type;
     // Parte SEMPRE dall'ultimo valore (ref), non da quello dello schermo: piu' modifiche nello stesso momento
     // (es. «tutti gli eventi» da un evento con piu' report o piu' scelte) si sommano invece di cancellarsi.
@@ -8292,7 +8303,6 @@ const importsRecenti = useMemo(()=>{
     const newCfg = {...base, [reportId]: cfg};
     conteggioConfigsRef.current = newCfg; // subito: la chiamata successiva ripartira' da qui
     setConteggioConfigs(newCfg);
-    ultimaModificaLocaleRef.current = Date.now();
     saveSettings({conteggio_configs: newCfg}, { voceLogId, contesto:"Salvataggio report" });
   }
 
@@ -8301,6 +8311,7 @@ const importsRecenti = useMemo(()=>{
   // "" = il report non ha una scelta per questo modello (segue evento/modello); "escluso" = nessun gruppo in quel report.
   // Tocca SOLO la configurazione dei report indicati: nessuna modifica a modello, eventi o altri report.
   function applicaScelteReportModello(modello, scelte){
+    ultimaModificaLocaleRef.current = Date.now();
     if(!modello?.id || !scelte || Object.keys(scelte).length===0) return;
     const id = modello.id;
     const base = {...(conteggioConfigsRef.current||{})};
@@ -8311,7 +8322,6 @@ const importsRecenti = useMemo(()=>{
       if(!r || !sc) return;
       const cfg = {...(base[rid] || getConteggioConfig(rid, r.type))};
       if(sc.incluso!==undefined){
-    ultimaModificaLocaleRef.current = Date.now();
         const isDefault = isModelloTurnazioneDefault({id, tempo:modello.tempo, inizio:modello.inizio, fine:modello.fine});
         Object.assign(cfg, impostaInclusioneModelloReport(r.type, cfg, id, sc.incluso, isDefault, modelli.map(mm=>mm.id)));
         if(!sc.incluso){
