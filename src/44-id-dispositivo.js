@@ -61,3 +61,38 @@ export function filtraModificheAltriDispositivi(ch, mioId) {
 export function impostazioniScrittaDaMe(riga, mioId) {
   return !!(riga && mioId && riga.modificato_da === mioId);
 }
+
+// ── Unione delle impostazioni dei report (conteggio_configs) fra questo dispositivo e il server ──
+// Confronto a TRE vie con "base" = valore del server all'ultima sincronizzazione, report per report:
+//  - uguali                              -> niente da fare
+//  - server invariato dalla base         -> il locale e' piu' nuovo: si TIENE e si rimanda al backup
+//  - locale invariato dalla base         -> l'ha cambiato un altro dispositivo: vale il server
+//  - cambiati entrambi (conflitto)       -> si tiene il locale (regola 1) e si segnala
+//  - solo locale                         -> si tiene; solo server -> si aggiunge
+// Mai si perde un report locale, e un report locale piu' nuovo non viene piu' riportato al valore vecchio.
+function stabileJson(v) {
+  const ord = (x) => (Array.isArray(x) ? x.map(ord)
+    : (x && typeof x === "object") ? Object.keys(x).sort().reduce((o, k) => { o[k] = ord(x[k]); return o; }, {})
+    : x);
+  return JSON.stringify(ord(v === undefined ? null : v));
+}
+export function unisciConfigPerReport({ locale, server, base }) {
+  const L = locale || {}, S = server || {}, B = base || {};
+  const eq = (a, b) => stabileJson(a) === stabileJson(b);
+  const merged = {}, applicati = [], tenuti = [], conflitti = [];
+  let daRinviare = false;
+  for (const id of new Set([...Object.keys(L), ...Object.keys(S)])) {
+    const inL = id in L, inS = id in S, inB = id in B;
+    if (inL && inS) {
+      if (eq(L[id], S[id])) merged[id] = L[id];
+      else if (inB && eq(S[id], B[id])) { merged[id] = L[id]; tenuti.push(id); daRinviare = true; }
+      else if (inB && eq(L[id], B[id])) { merged[id] = S[id]; applicati.push(id); }
+      else { merged[id] = L[id]; conflitti.push(id); daRinviare = true; }
+    } else if (inL) {
+      merged[id] = L[id]; daRinviare = true;
+    } else {
+      merged[id] = S[id]; applicati.push(id);
+    }
+  }
+  return { merged, applicati, tenuti, conflitti, daRinviare };
+}

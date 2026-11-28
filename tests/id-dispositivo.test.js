@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe } from "../src/44-id-dispositivo.js";
+import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport } from "../src/44-id-dispositivo.js";
 
 test("l'ID dispositivo ha il formato D-XXXXXX ed e' stabile", () => {
   const a = idDispositivo();
@@ -46,4 +46,50 @@ test("impostazioni: scritte da me solo se l'ID coincide", () => {
   assert.equal(impostazioniScrittaDaMe({ modificato_da: "D-BBBBBB" }, "D-AAAAAA"), false);
   assert.equal(impostazioniScrittaDaMe({}, "D-AAAAAA"), false);
   assert.equal(impostazioniScrittaDaMe(null, "D-AAAAAA"), false);
+});
+
+// ── unione per report (a tre vie) ──
+const cfg = (n) => ({ ordine: n });
+test("report uguali: nessuna modifica e niente da rimandare", () => {
+  const r = unisciConfigPerReport({ locale: { a: cfg(1) }, server: { a: cfg(1) }, base: { a: cfg(1) } });
+  assert.deepEqual(r.merged, { a: cfg(1) });
+  assert.equal(r.daRinviare, false);
+});
+
+test("modifica locale non ancora sul server: resta il locale e va rimandata (non torna indietro)", () => {
+  const r = unisciConfigPerReport({ locale: { a: cfg("B") }, server: { a: cfg("A") }, base: { a: cfg("A") } });
+  assert.deepEqual(r.merged.a, cfg("B"));
+  assert.deepEqual(r.tenuti, ["a"]);
+  assert.equal(r.daRinviare, true);
+});
+
+test("modifica di un altro dispositivo: vale il server", () => {
+  const r = unisciConfigPerReport({ locale: { a: cfg("A") }, server: { a: cfg("Q") }, base: { a: cfg("A") } });
+  assert.deepEqual(r.merged.a, cfg("Q"));
+  assert.deepEqual(r.applicati, ["a"]);
+  assert.equal(r.daRinviare, false);
+});
+
+test("modificato in tutti e due i posti: si tiene il locale e si segnala il conflitto", () => {
+  const r = unisciConfigPerReport({ locale: { a: cfg("B") }, server: { a: cfg("Q") }, base: { a: cfg("A") } });
+  assert.deepEqual(r.merged.a, cfg("B"));
+  assert.deepEqual(r.conflitti, ["a"]);
+  assert.equal(r.daRinviare, true);
+});
+
+test("report solo locale resta (e va rimandato), report solo server si aggiunge", () => {
+  const r = unisciConfigPerReport({ locale: { l: cfg(1) }, server: { s: cfg(2) }, base: {} });
+  assert.deepEqual(Object.keys(r.merged).sort(), ["l", "s"]);
+  assert.deepEqual(r.applicati, ["s"]);
+  assert.equal(r.daRinviare, true);
+});
+
+test("l'ordine delle chiavi non conta e un report non tocca gli altri", () => {
+  const r = unisciConfigPerReport({
+    locale: { a: { x: 1, y: 2 }, b: cfg("L") },
+    server: { a: { y: 2, x: 1 }, b: cfg("S") },
+    base: { a: { x: 1, y: 2 }, b: cfg("S") },
+  });
+  assert.deepEqual(r.merged.b, cfg("L"));
+  assert.deepEqual(r.tenuti, ["b"]);
 });

@@ -14,6 +14,7 @@ import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaPianoIncentivanteRiposi } from "./43-collegamenti-pi";
+import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
   FASCE_AUTOMATICHE_DEFAULT, FESTIVITA_DEFAULT_ATTIVE, MONTHS, NOMI_GIORNI_IT, PALETTE, COLORE_H24,
@@ -877,7 +878,8 @@ export function useAppCore(session){
   const [indennita, setIndennita] = useState({ diurno:"", notturno:"", festivo:"", notturno_festivo:"" });
   const [valoreTicket, setValoreTicket] = useState("");
   const [conteggioConfigs, setConteggioConfigs] = useState({});
-  const conteggioConfigsRef = useRef({}); // sempre l'ultimo valore: serve alla sincronizzazione automatica (evita il valore "vecchio" della closure)
+  const conteggioConfigsRef = useRef({});
+  const ultimaModificaLocaleRef = useRef(0); // quando e' stata fatta l'ultima modifica LOCALE (le impostazioni del server non la scavalcano) // sempre l'ultimo valore: serve alla sincronizzazione automatica (evita il valore "vecchio" della closure)
 
   // ── PERSISTENZA LOCALE AUTOMATICA per i dati che prima vivevano SOLO in
   // RAM (arrivavano unicamente da Supabase ad ogni avvio, mai scritti su
@@ -2287,6 +2289,7 @@ export function useAppCore(session){
   }
 
   async function saveSettings(updates={}, opzioni={}){
+    ultimaModificaLocaleRef.current = Date.now();
     // Giorni importanti / festivi personali: PRIMA in locale, poi in coda verso Supabase (vedi sopra).
     const { extra_hols: nuovaExtraHols, ...altri } = updates;
     if(nuovaExtraHols!==undefined){
@@ -3761,6 +3764,7 @@ export function useAppCore(session){
 
   // ───────── SINCRONIZZA ORA (solo differenze, in sola lettura da Supabase) ─────────
   const CURSORE_SYNC_KEY = "turnipm_sync_cursore";
+const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configurazione dei report com'era sul server all'ultima sincronizzazione
   async function leggiOrarioServer(){
     try{
       const {data,error} = await supabase.rpc("get_changes", { p_user_id:userId, p_since:"2999-01-01T00:00:00Z" });
@@ -3865,6 +3869,8 @@ export function useAppCore(session){
     if(inCoda>0) return { tipo:"coda", msg:`🕓 Ci sono ${inCoda} modifiche di questo dispositivo non ancora inviate a Supabase. Aspetta che partano (serve linea) e riprova: così non si rischia di perderle.` };
     sincInCorsoRef.current = true;
     try{
+      const inizioSync = Date.now();
+      const mioId = idDispositivo();
       let cursore=null; try{ cursore=localStorage.getItem(CURSORE_SYNC_KEY); }catch(e){}
       const loc = storeRef.current || store;
       const modelliCor = modelliRef.current && modelliRef.current.length ? modelliRef.current : modelli;
@@ -3888,12 +3894,15 @@ export function useAppCore(session){
       // scarico l'elenco completo e considero eliminato cio' che qui c'e' e su Supabase non c'e' piu'.
       const vecchio = (Date.now()-new Date(cursore).getTime()) > 14*86400000;
       const da = vecchio ? null : new Date(new Date(cursore).getTime()-5000).toISOString(); // 5 s di sovrapposizione
-      const {data:ch, error:errCh} = await supabase.rpc("get_changes", { p_user_id:userId, p_since:da });
+      const {data:chGrezzo, error:errCh} = await supabase.rpc("get_changes", { p_user_id:userId, p_since:da });
       if(errCh) throw errCh;
-      if(!ch?.server_now) throw new Error("Risposta del server non valida");
+      if(!chGrezzo?.server_now) throw new Error("Risposta del server non valida");
+      // SINCRONIZZAZIONE AUTOMATICA: le righe scritte da QUESTO dispositivo (stesso ID) si ignorano: sono gia' qui e il
+      // server ne ha solo l'eco. Si prendono solo quelle degli altri dispositivi. Con «Sincronizza ora» si applica tutto.
+      const ch = opz.auto ? filtraModificheAltriDispositivi(chGrezzo, mioId) : chGrezzo;
       let elim = ch.eliminati||[];
       if(vecchio){
-        const srv = t=>new Set((ch[t]||[]).map(r=>String(r.id)));
+        const srv = t=>new Set((chGrezzo[t]||[]).map(r=>String(r.id))); // elenco COMPLETO del server, non filtrato
         const sE=srv("events"), sC=srv("calendars"), sM=srv("modelli"), sR=srv("rotazioni"), sG=srv("gruppi");
         elim = [];
         Object.values(loc.events||{}).forEach(byc=>Object.values(byc||{}).forEach(lst=>(lst||[]).forEach(e=>{ if(e && !sE.has(String(e.id))) elim.push({tabella:"events", id:String(e.id)}); })));
@@ -4030,12 +4039,20 @@ export function useAppCore(session){
       // ── IMPOSTAZIONI (user_settings): giorni importanti/festivi personali, colore domeniche e festivi,
       // quartine (dentro report_settings), colori delle fasce, festività attive. Non stanno nelle tabelle di get_changes.
       // Si rilegge la riga dal server e si applica solo ciò che è DIVERSO; i giorni importanti si fondono con le modifiche locali in coda.
-      let extraHolsNuovi = null; let impostazioniNuove = null; let nExtra = 0; let configReportNuove = null;
+      let extraHolsNuovi = null; let impostazioniNuove = null; let nExtra = 0; let configReportNuove = null; let configDaRinviare = null, configBaseNuova = null;
       try{
-        const {data:rigaSett, error:errSett} = await supabase.from("user_settings")
-          .select("extra_hols,sunday_color,holiday_color,report_settings,fasce_automatiche,national_hols_enabled,conteggio_configs,reports").eq("user_id",userId).maybeSingle();
+        const leggiImpostazioni = (colonne)=>supabase.from("user_settings").select(colonne).eq("user_id",userId).maybeSingle();
+        let { data:rigaSett, error:errSett } = await leggiImpostazioni("extra_hols,sunday_color,holiday_color,report_settings,fasce_automatiche,national_hols_enabled,conteggio_configs,reports,modificato_da");
+        // La colonna modificato_da esiste solo dopo aver eseguito dispositivo-id.sql: se manca si rilegge senza (origine ignota).
+        if(errSett && /modificato_da/i.test(String(errSett.message||errSett.details||errSett.hint||""))){
+          ({ data:rigaSett, error:errSett } = await leggiImpostazioni("extra_hols,sunday_color,holiday_color,report_settings,fasce_automatiche,national_hols_enabled,conteggio_configs,reports"));
+        }
         if(errSett) throw errSett;
-        if(rigaSett){
+        // Automatica: se l'ultima scrittura delle impostazioni e' di questo dispositivo non c'e' niente da prendere;
+        // se hai modificato qualcosa mentre la sincronizzazione leggeva, non si scavalca la tua modifica.
+        const scrittaDaMe = !!opz.auto && impostazioniScrittaDaMe(rigaSett, mioId);
+        const modificatoDuranteSync = ultimaModificaLocaleRef.current > inizioSync;
+        if(rigaSett && !scrittaDaMe && !modificatoDuranteSync){
           const dalServer = applicaOpExtraHols(rigaSett.extra_hols||[], leggiOpExtraHols());
           const diff = diffExtraHolsInOps(loc.extraHols||[], dalServer);
           if(diff.length>0){ extraHolsNuovi = dalServer; nExtra += diff.length; }
@@ -4060,8 +4077,15 @@ export function useAppCore(session){
           // Si applica solo se il server ne ha una e se e' diversa da quella di questo dispositivo (mai sovrascritta con un valore vuoto).
           const jsonStabile = (v)=>JSON.stringify(v, (k,val)=> (val && typeof val==="object" && !Array.isArray(val)) ? Object.keys(val).sort().reduce((o,kk)=>{ o[kk]=val[kk]; return o; },{}) : val);
           const cfgSrv = rigaSett.conteggio_configs;
-          if(cfgSrv && typeof cfgSrv==="object" && Object.keys(cfgSrv).length>0 && jsonStabile(conteggioConfigsRef.current||{})!==jsonStabile(cfgSrv)){ // confronto indipendente dall'ordine delle chiavi (Supabase le riordina)
-            configReportNuove = cfgSrv; nExtra += 1;
+          if(cfgSrv && typeof cfgSrv==="object" && Object.keys(cfgSrv).length>0){
+            // Unione a tre vie, report per report (vedi unisciConfigPerReport): il locale piu' nuovo non torna indietro.
+            const locale = conteggioConfigsRef.current||{};
+            let base=null; try{ base = JSON.parse(localStorage.getItem(BASE_CONFIG_REPORT_KEY)||"null"); }catch(e){}
+            const un = unisciConfigPerReport({ locale, server:cfgSrv, base:(base && typeof base==="object") ? base : locale });
+            if(jsonStabile(un.merged)!==jsonStabile(locale)){ configReportNuove = un.merged; nExtra += 1; }
+            if(un.daRinviare) configDaRinviare = un.merged;
+            configBaseNuova = cfgSrv;
+            if(un.conflitti.length>0) registraAttivita("Report", `Sincronizzazione: ${un.conflitti.length} report modificati sia qui sia su un altro dispositivo: tenuta la versione di questo dispositivo.`, { chiave:"report|sync-conflitti", dettagli: un.conflitti.map(id=>`Report ${id}`), supabase:"n/a" });
           }
           // Report presenti sul server ma mancanti su questo dispositivo: si riaggiungono (mai si cancella nulla in locale).
           const repSrv = Array.isArray(rigaSett.reports) ? rigaSett.reports : [];
@@ -4097,11 +4121,14 @@ export function useAppCore(session){
         if(nRot>0 || elimRot.size>0) setRotazioni(rotNuove);
         if(coloriNuovi) setColoriExtra(coloriNuovi);
         if(gruppiNuovi) setGruppi(gruppiNuovi);
-        if(configReportNuove) setConteggioConfigs(configReportNuove);
+        if(configReportNuove){ conteggioConfigsRef.current = configReportNuove; setConteggioConfigs(configReportNuove); }
         saveToLocalStorage(events, calendars, modelliNuovi, calId, impostazioniNuove||{});
         setTimeout(()=>impostaSorgenteLog("locale"), 1500);
       }
       try{ localStorage.setItem(CURSORE_SYNC_KEY, ch.server_now); }catch(e){}
+      if(configBaseNuova){ try{ localStorage.setItem(BASE_CONFIG_REPORT_KEY, JSON.stringify(configBaseNuova)); }catch(e){} }
+      // Il locale e' piu' nuovo del server: si rimanda al backup (cosi' il server si allinea e non lo riporta indietro).
+      if(configDaRinviare) saveSettings({ conteggio_configs: configDaRinviare }, { contesto:"Salvataggio report" });
 
       const parti=[];
       if(nEv) parti.push(`${nEv} ${nEv===1?"evento":"eventi"}`);
@@ -8206,6 +8233,7 @@ const importsRecenti = useMemo(()=>{
 
   function renameReport(id, label){
     const newRep = (store.reports||[]).map(r=>r.id===id?{...r,label}:r);
+    const tolto = (store.reports||[]).find(r=>r.id===id);
     setStore(s=>({...s, reports:newRep}));
     saveSettings({reports:newRep});
   }
@@ -8213,6 +8241,7 @@ const importsRecenti = useMemo(()=>{
   function moveReport(id, dir){
     const reps = [...(store.reports||[])];
     const idx = reps.findIndex(r=>r.id===id);
+    const prima = (store.reports||[]).find(r=>r.id===id);
     if(idx===-1) return;
     const newIdx = dir==="up" ? idx-1 : idx+1;
     if(newIdx<0||newIdx>=reps.length) return;
@@ -8263,6 +8292,7 @@ const importsRecenti = useMemo(()=>{
     const newCfg = {...base, [reportId]: cfg};
     conteggioConfigsRef.current = newCfg; // subito: la chiamata successiva ripartira' da qui
     setConteggioConfigs(newCfg);
+    ultimaModificaLocaleRef.current = Date.now();
     saveSettings({conteggio_configs: newCfg}, { voceLogId, contesto:"Salvataggio report" });
   }
 
@@ -8281,6 +8311,7 @@ const importsRecenti = useMemo(()=>{
       if(!r || !sc) return;
       const cfg = {...(base[rid] || getConteggioConfig(rid, r.type))};
       if(sc.incluso!==undefined){
+    ultimaModificaLocaleRef.current = Date.now();
         const isDefault = isModelloTurnazioneDefault({id, tempo:modello.tempo, inizio:modello.inizio, fine:modello.fine});
         Object.assign(cfg, impostaInclusioneModelloReport(r.type, cfg, id, sc.incluso, isDefault, modelli.map(mm=>mm.id)));
         if(!sc.incluso){
