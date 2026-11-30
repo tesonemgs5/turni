@@ -1,17 +1,19 @@
 // ═══════════════════════════════════════════════════════════════
-// 44-id-dispositivo.js — ID del dispositivo.
+// 44-id-dispositivo.js — ID e ruolo locale del dispositivo.
 // Ogni telefono/PC ha un ID fisso (D-XXXXXX), creato la prima volta e salvato in locale.
 //  - Finisce in ogni voce del Log, cosi' si vede da quale dispositivo e' partita l'azione.
 //  - Viaggia verso Supabase dentro l'intestazione X-Client-Info (gia' ammessa dal server): uno script SQL
 //    (dispositivo-id.sql) la scrive su ogni riga modificata (colonna modificato_da).
-//  - La sincronizzazione AUTOMATICA ignora le righe con il PROPRIO ID e prende solo quelle degli altri
-//    dispositivi; con «Sincronizza ora» (comando nelle Impostazioni) si prende tutto.
+//  - Il trigger Supabase registra l'ultimo dispositivo che ha scritto; quel dispositivo resta solo-invio.
+//  - Gli altri dispositivi ricevono gli aggiornamenti; un conflitto offline viene risolto prima dell'invio.
 // ═══════════════════════════════════════════════════════════════
 
 const CHIAVE = "turnipm_id_dispositivo";
+const CHIAVE_MODIFICA = "turnipm_dispositivo_in_modifica_v1";
 const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // senza lettere/cifre che si confondono (0/O, 1/I)
 const FORMATO = /^D-[A-Z0-9]{6}$/;
 let memoria = null;
+let modificaMemoria = null;
 
 function genera() {
   let s = "D-";
@@ -36,8 +38,56 @@ export function intestazioneDispositivo() {
   return `turni-app dev=${idDispositivo()}`;
 }
 
+export function leggiStatoModificaDispositivo() {
+  try {
+    const raw = localStorage.getItem(CHIAVE_MODIFICA);
+    if (!raw) return modificaMemoria;
+    const stato = JSON.parse(raw);
+    return stato && stato.id === idDispositivo() && typeof stato.modificatoIl === "string"
+      ? stato
+      : null;
+  } catch {
+    return modificaMemoria;
+  }
+}
+
+export function marcaDispositivoInModifica(modificatoIl = new Date().toISOString(), cursoreBase = null, revisioneBase = null) {
+  const precedente = leggiStatoModificaDispositivo();
+  const stato = {
+    id: idDispositivo(),
+    modificatoIl,
+    cursoreBase: precedente?.cursoreBase || cursoreBase,
+    revisioneBase: precedente?.revisioneBase ?? revisioneBase,
+  };
+  modificaMemoria = stato;
+  try {
+    localStorage.setItem(CHIAVE_MODIFICA, JSON.stringify(stato));
+  } catch (e) {
+    console.warn("Impossibile persistere lo stato del dispositivo in modifica:", e);
+  }
+  return stato;
+}
+
+export function autorizzaRicezioneSupabase() {
+  modificaMemoria = null;
+  try {
+    localStorage.removeItem(CHIAVE_MODIFICA);
+  } catch (e) {
+    console.warn("Impossibile aggiornare lo stato del dispositivo:", e);
+  }
+}
+
 // Tabelle di get_changes che portano righe con "modificato_da".
-const TABELLE_RIGHE = ["events", "modelli", "calendars", "rotazioni", "colori", "gruppi"];
+const TABELLE_RIGHE = ["events", "modelli", "calendars", "rotazioni", "colori", "gruppi", "autocomplete_valori"];
+
+export function righeModificateDaAltri(ch, mioId) {
+  if (!ch || !mioId) return [];
+  return TABELLE_RIGHE.flatMap((t) =>
+    Array.isArray(ch[t])
+      ? ch[t].filter((r) => r && r.modificato_da && r.modificato_da !== mioId)
+      : []
+  );
+}
 
 // Sincronizzazione AUTOMATICA: toglie dalle novita' del server le righe scritte da QUESTO dispositivo
 // (sono gia' qui, il server ha solo il loro eco). Le righe di altri dispositivi, e quelle senza origine

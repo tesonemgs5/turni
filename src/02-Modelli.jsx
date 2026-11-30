@@ -200,7 +200,11 @@ export default function VistaModelli({ C }){
     deleteCalendar, computeEventFields, saveEvt, updateEvt, delEvt, delEvtiRotazioneDaData,
     delTutteEvtiRotazione, cancellaTuttiEventiMese, calcMinuti, saveToSheets, syncSeAttivo, loadFromSheets,
     syncFromSheets, handleSave, handleLoad, handleSaveSheetsConfig, handleViewDbData, buildBackupPayload,
-    handleExportSupabase, handleOpenImportSupabase, handleVerificaSupabase, esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase, sincronizzaOra, syncAuto, impostaSyncAuto, backupConfig, salvaBackupConfig, eliminaBackup, tieniUltimiBackup, backupTieniN, setBackupTieniN, handleRestoreBackup, handleLogout, eseguiNormalizzazione, normalizzaModelliTempo,
+    handleExportSupabase, handleOpenImportSupabase, handleVerificaSupabase,
+    esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase,
+    sincronizzaOra, syncAuto, impostaSyncAuto, dispositivoInModifica, autorizzaRicezioneManuale,
+    backupConfig, salvaBackupConfig, eliminaBackup, tieniUltimiBackup, backupTieniN, setBackupTieniN,
+    handleRestoreBackup, handleLogout, eseguiNormalizzazione, normalizzaModelliTempo,
     normalizzaEventiTempo, modelliOrdinati, importsRecenti, modelliDelCalendario, rinumeraSottoinsieme, spostaModelloPuro,
     trascinaModelloPuro, salvaModifichePosizioni, moveH24, reorderModelli, moveRotazione, moveColoreExtra, ricoloraModelliPerFasciaOraria, ensureColoreRegistrato, registraValoreAutocomplete,
     registraValoriAutocomplete, rimuoviValoreAutocomplete, supabaseUpsertConRetry, saveModello, deleteModello, addColoreExtra,
@@ -2187,13 +2191,21 @@ export default function VistaModelli({ C }){
           🔄 Sincronizza ora (solo novità)
         </button>
         <StatoSync T={T} userId={userId} refreshKey={esitoExportSupabase?.stato||""}/>
+        {dispositivoInModifica&&(
+          <div style={{marginTop:8,padding:"9px 10px",background:"#7c2d12",borderRadius:9,color:"#fff",fontSize:11,lineHeight:1.45}}>
+            🔒 Questo è il dispositivo in modifica. Le modifiche vengono salvate in locale e inviate come backup; gli aggiornamenti di Supabase non vengono applicati.
+            <button onClick={autorizzaRicezioneManuale} style={{display:"block",width:"100%",marginTop:8,background:"#fff",border:"none",borderRadius:7,color:"#7c2d12",padding:"8px",fontWeight:800,cursor:"pointer"}}>
+              Autorizza manualmente la ricezione
+            </button>
+          </div>
+        )}
         <button onClick={()=>impostaSyncAuto(!syncAuto)}
           style={{width:"100%",marginTop:8,background:syncAuto?"#10b981":T.s2,border:syncAuto?"none":`1px solid ${T.border}`,borderRadius:10,
             color:syncAuto?"#fff":T.text,padding:"11px 0",cursor:"pointer",fontWeight:800,fontSize:12}}>
           {syncAuto?"✅ Sincronizzazione automatica: SÌ":"⏸️ Sincronizzazione automatica: NO"}
         </button>
         <div style={{fontSize:10.5,color:T.sub,marginTop:4,lineHeight:1.4}}>
-          {syncAuto?"Le novità fatte su altri dispositivi arrivano da sole (solo lettura da Supabase).":"Le novità arrivano solo quando premi «Sincronizza ora»."}
+          {dispositivoInModifica?"La ricezione automatica è sospesa su questo dispositivo. Un dispositivo che modifica prende il ruolo attivo; gli altri ricevono gli aggiornamenti.":syncAuto?"Le novità fatte su altri dispositivi arrivano da sole (solo lettura da Supabase).":"Le novità arrivano solo quando premi «Sincronizza ora»."}
         </div>
         <div style={{marginTop:12,padding:"10px 12px",background:T.s2,border:`1px solid ${T.border}`,borderRadius:10}}>
           <div style={{fontSize:12,fontWeight:800,color:T.text,marginBottom:8}}>🗄️ Backup automatici (dentro Supabase)</div>

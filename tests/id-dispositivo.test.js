@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport } from "../src/44-id-dispositivo.js";
+import { readFile } from "node:fs/promises";
+import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri } from "../src/44-id-dispositivo.js";
 
 test("l'ID dispositivo ha il formato D-XXXXXX ed e' stabile", () => {
   const a = idDispositivo();
@@ -33,6 +34,48 @@ test("le eliminazioni e il resto della risposta non si toccano", () => {
   const r = filtraModificheAltriDispositivi(ch(), "D-AAAAAA");
   assert.equal(r.eliminati.length, 1);
   assert.equal(r.server_now, "2026-11-27T10:00:00Z");
+});
+
+test("il ruolo in modifica resta persistito finché non viene autorizzata la ricezione", () => {
+  const precedente = globalThis.localStorage;
+  const dati = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => dati.get(key) ?? null,
+    setItem: (key, value) => dati.set(key, String(value)),
+    removeItem: (key) => dati.delete(key),
+  };
+  try {
+    const marker = marcaDispositivoInModifica("2026-11-30T10:00:00.000Z", "2026-11-30T09:00:00.000Z");
+    assert.equal(leggiStatoModificaDispositivo().id, marker.id);
+    assert.equal(leggiStatoModificaDispositivo().cursoreBase, "2026-11-30T09:00:00.000Z");
+    marcaDispositivoInModifica();
+    assert.equal(leggiStatoModificaDispositivo().revisioneBase, null);
+    autorizzaRicezioneSupabase();
+    assert.equal(leggiStatoModificaDispositivo(), null);
+  } finally {
+    if (precedente === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = precedente;
+  }
+});
+
+test("il rilevamento dei conflitti considera solo modifiche remote con autore noto", () => {
+  assert.deepEqual(righeModificateDaAltri({
+    events: [
+      { id: "local", modificato_da: "D-AAAAAA" },
+      { id: "remote", modificato_da: "D-BBBBBB" },
+      { id: "legacy" },
+    ],
+    modelli: [{ id: "m1", modificato_da: "D-CCCCCC" }],
+  }, "D-AAAAAA").map((r) => r.id), ["remote", "m1"]);
+});
+
+test("lo script Supabase registra ID, data/ora, ruolo attivo e cancellazioni", async () => {
+  const sql = await readFile(new URL("../dispositivo-id.sql", import.meta.url), "utf8");
+  assert.match(sql, /add column if not exists modificato_da text/i);
+  assert.match(sql, /add column if not exists modificato_il timestamptz/i);
+  assert.match(sql, /create table if not exists public\.dispositivi_stato/i);
+  assert.match(sql, /before insert or update or delete/i);
+  assert.match(sql, /create or replace function public\.rilascia_dispositivo_modifica/i);
 });
 
 test("senza ID o senza risposta non cambia niente", () => {

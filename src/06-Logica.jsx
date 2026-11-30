@@ -14,7 +14,7 @@ import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaPianoIncentivanteRiposi } from "./43-collegamenti-pi";
-import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport } from "./44-id-dispositivo";
+import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
   FASCE_AUTOMATICHE_DEFAULT, FESTIVITA_DEFAULT_ATTIVE, MONTHS, NOMI_GIORNI_IT, PALETTE, COLORE_H24,
@@ -63,12 +63,34 @@ const NOME_CAL_TURNI_STELLA = "COT";
 
 export function useAppCore(session){
   const today = new Date();
+  const isInitialized = useRef(false);
+  const [dispositivoInModifica, setDispositivoInModifica] = useState(()=>!!leggiStatoModificaDispositivo());
+  function registraModificaLocale() {
+    if (!isInitialized.current) return;
+    let cursoreBase = null;
+    let revisioneBase = null;
+    try { cursoreBase = localStorage.getItem("turnipm_sync_cursore"); } catch (e) {}
+    try {
+      const rawRevision = localStorage.getItem("turnipm_device_revision_v1");
+      const rev = rawRevision === null ? NaN : Number(rawRevision);
+      if(Number.isFinite(rev)) revisioneBase = rev;
+    } catch (e) {}
+    marcaDispositivoInModifica(new Date().toISOString(), cursoreBase, revisioneBase);
+    setDispositivoInModifica(true);
+  }
   // <- AGGANCIO: qui aggiungo un <style> globale con @keyframes calFadeIn, iniettato una sola volta nel render finale
 // #endregion
 
 // #region SEZIONE 6: USESTATE HOOKS
 // ═══════════════════════════════════════════════════════════════
-  const [store, setStore] = useState(INIT);
+  const [store, setStoreRaw] = useState(INIT);
+  function setStore(valoreONuovoValore) {
+    setStoreRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
   // Ref sincrono per leggere l'ultimo valore di store dentro funzioni
   // async (es. sincronizzaEventiProtrazione chiamata subito dopo un
   // setStore, prima che il re-render abbia aggiornato la closure di
@@ -396,6 +418,7 @@ export function useAppCore(session){
   }
 
   async function scriviConBackupInterno({ tipo, table, payload, matchObj, contesto, ts, eventsPerSheets, calendarsPerSheets, modelliPerSheets, opzioni={} }){
+    registraModificaLocale();
     const idsOp = [ (payload && !Array.isArray(payload)) ? payload.id : null, matchObj?.id, ...idsConfermaPerMatch(table, matchObj) ].filter(Boolean);
     function accodaSilenziosamente(){
       // Locale è già scritto dal chiamante prima di arrivare qui: qui si
@@ -509,6 +532,7 @@ export function useAppCore(session){
   async function scriviBatchConBackupInterno({ ops, contesto, ts, opzioni={} }){
     const lista = (ops||[]).filter(Boolean);
     if(lista.length===0) return { ok:true, errore:null, errori:0 };
+    registraModificaLocale();
     const tsOp = ts || new Date().toISOString();
     const idsDi = o => [ (o.payload && !Array.isArray(o.payload)) ? o.payload.id : null, o.matchObj?.id, ...idsConfermaPerMatch(o.table, o.matchObj) ].filter(Boolean);
     const accoda = (elenco)=>{
@@ -612,6 +636,7 @@ export function useAppCore(session){
     setModelliRaw(prev=>{
       const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
       const puliti = (nuovo||[]).filter(Boolean);
+      if(puliti!==prev) registraModificaLocale();
       if(puliti.length !== (nuovo||[]).length){
         segnalaErrore(
           { message: `setModelli ha ricevuto ${(nuovo||[]).length - puliti.length} elementi null/undefined: rimossi automaticamente.` },
@@ -669,16 +694,37 @@ export function useAppCore(session){
   const [showColorAssignPicker, setShowColorAssignPicker] = useState(null); // colore hex attualmente aperto nel popup
   const [colorAssignCalFiltro, setColorAssignCalFiltro] = useState(null); // calendari selezionati per filtrare la lista modelli nel popup colore (null = tutti)
   const [showAddColorPicker, setShowAddColorPicker] = useState(false); // popup "+" per aggiungere un colore alla sezione
-  const [gruppi, setGruppi] = useState([]); // gruppi a tendina dei modelli: {id, calendarId, ordine:"A"|"B", nome, sortOrder}
-  const [coloriExtra, setColoriExtra] = useState([]); // colori aggiunti manualmente o generati da modelli: array di {hex, label}
+  const [gruppi, setGruppiRaw] = useState([]); // gruppi a tendina dei modelli: {id, calendarId, ordine:"A"|"B", nome, sortOrder}
+  function setGruppi(valoreONuovoValore){
+    setGruppiRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
+  const [coloriExtra, setColoriExtraRaw] = useState([]); // colori aggiunti manualmente o generati da modelli: array di {hex, label}
+  function setColoriExtra(valoreONuovoValore){
+    setColoriExtraRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
   // ── Autocomplete: 5 liste dedicate, sincronizzate su Supabase (tabella
   // autocomplete_valori), una per campo. Caricate una volta all'avvio;
   // l'autocomplete legge SOLO da qui, mai scansionando eventi/modelli —
   // niente rumore da valori sporadici, sempre veloce indipendentemente da
   // quanti eventi/modelli esistono.
-  const [autocompleteValori, setAutocompleteValori] = useState({
+  const [autocompleteValori, setAutocompleteValoriRaw] = useState({
     titolo:[], nome_visualizzato:[], auto:[], luogo:[], collega:[],
   });
+  function setAutocompleteValori(valoreONuovoValore){
+    setAutocompleteValoriRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
   const [showEditFasciaColor, setShowEditFasciaColor] = useState(null); // key della fascia automatica di cui si sta editando il colore
 
   const [rotazioni, setRotazioniRaw] = useState([]);
@@ -689,6 +735,7 @@ export function useAppCore(session){
     setRotazioniRaw(prev=>{
       const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
       const puliti = (nuovo||[]).filter(Boolean);
+      if(puliti!==prev) registraModificaLocale();
       if(puliti.length !== (nuovo||[]).length){
         segnalaErrore(
           { message: `setRotazioni ha ricevuto ${(nuovo||[]).length - puliti.length} elementi null/undefined: rimossi automaticamente.` },
@@ -875,9 +922,30 @@ export function useAppCore(session){
   }
   const [openReportConfig, setOpenReportConfig] = useState(null);
   const [showIntervalPicker, setShowIntervalPicker] = useState(false);
-  const [indennita, setIndennita] = useState({ diurno:"", notturno:"", festivo:"", notturno_festivo:"" });
-  const [valoreTicket, setValoreTicket] = useState("");
-  const [conteggioConfigs, setConteggioConfigs] = useState({});
+  const [indennita, setIndennitaRaw] = useState({ diurno:"", notturno:"", festivo:"", notturno_festivo:"" });
+  function setIndennita(valoreONuovoValore){
+    setIndennitaRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
+  const [valoreTicket, setValoreTicketRaw] = useState("");
+  function setValoreTicket(valoreONuovoValore){
+    setValoreTicketRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
+  const [conteggioConfigs, setConteggioConfigsRaw] = useState({});
+  function setConteggioConfigs(valoreONuovoValore){
+    setConteggioConfigsRaw(prev=>{
+      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
+      if(nuovo!==prev) registraModificaLocale();
+      return nuovo;
+    });
+  }
   const conteggioConfigsRef = useRef({});
   const ultimaModificaLocaleRef = useRef(0); // quando e' stata fatta l'ultima modifica LOCALE (le impostazioni del server non la scavalcano) // sempre l'ultimo valore: serve alla sincronizzazione automatica (evita il valore "vecchio" della closure)
 
@@ -916,7 +984,17 @@ export function useAppCore(session){
   // Il backup su Supabase e' attivo solo con le chiavi nella build e un account collegato (non in modalita' locale).
   const backupAttivo = SUPABASE_CONFIGURATO && !!session && !session.locale;
   impostaBackupAttivoLog(backupAttivo);
-  const isInitialized = useRef(false);
+  async function leggiStatoDispositivoRemoto(){
+    const { data, error } = await supabase.from("dispositivi_stato")
+      .select("device_id,revisione,modificato_il,ultima_tabella,ultima_riga,ultima_operazione")
+      .eq("user_id", userId).maybeSingle();
+    if(error) throw error;
+    return data;
+  }
+  function salvaRevisioneDispositivo(revisione){
+    if(!Number.isFinite(Number(revisione))) return;
+    try { localStorage.setItem("turnipm_device_revision_v1", String(Number(revisione))); } catch (e) {}
+  }
   // I dati dell'app sono quelli LOCALI (Supabase e' solo backup). Ogni cambio dei modelli
   // (riordino, colori, spostamenti...) viene scritto nel salvataggio locale: prima il riordino
   // restava solo in memoria + Supabase e al riavvio tornava alla posizione precedente.
@@ -1751,6 +1829,7 @@ export function useAppCore(session){
   function accodaScrittureRemote(ops){
     if(!ops?.length) return;
     if(!backupAttivo) return; // modalita' locale / build senza Supabase: niente backup da accodare
+    registraModificaLocale();
     const coda = leggiCodaSync();
     const ts = new Date().toISOString();
     for(const o of ops) coda.push({ id: generaIdLocale(), ts, match:null, payload:null, onConflict:null, ...o });
@@ -1777,7 +1856,8 @@ export function useAppCore(session){
   }
 
   async function processaCodaSyncInterno(){
-    sincronizzaExtraHols();
+    await sincronizzaExtraHols();
+    if(scrittureInVoloRef.current>0) return;
     const coda = leggiCodaSync();
     if(coda.length===0) return;
     // Se il browser segnala che non c'è connessione, non si tenta nemmeno
@@ -1786,6 +1866,132 @@ export function useAppCore(session){
     // periodico più sotto) — la linea assente non è un errore, è uno
     // stato normale di attesa.
     if(typeof navigator!=="undefined" && navigator.onLine===false) return;
+
+    let statoLocale = leggiStatoModificaDispositivo();
+    if(!statoLocale){
+      let revisioneBase = null, cursoreBase = null;
+      try{
+        const rawRevision = localStorage.getItem("turnipm_device_revision_v1");
+        if(rawRevision !== null && Number.isFinite(Number(rawRevision))) revisioneBase = Number(rawRevision);
+        cursoreBase = localStorage.getItem("turnipm_sync_cursore");
+      }catch(e){}
+      const primoTs = coda.map(o=>o.ts).filter(Boolean).sort()[0];
+      statoLocale = marcaDispositivoInModifica(primoTs || new Date().toISOString(), cursoreBase, revisioneBase);
+      setDispositivoInModifica(true);
+    }
+    if(statoLocale){
+      let statoServer;
+      try {
+        statoServer = await leggiStatoDispositivoRemoto();
+      } catch (e) {
+        segnalaErrore(e, "Stato dispositivo su Supabase non disponibile: coda sospesa per proteggere le modifiche locali");
+        return;
+      }
+      if(statoServer) salvaRevisioneDispositivo(statoServer.revisione);
+      const baseRevisionKnown = statoLocale.revisioneBase !== null
+        && statoLocale.revisioneBase !== undefined
+        && Number.isFinite(Number(statoLocale.revisioneBase));
+      const conflittoRuolo = !!statoServer?.device_id
+        && statoServer.device_id !== statoLocale.id
+        && (!baseRevisionKnown || Number(statoServer.revisione) > Number(statoLocale.revisioneBase));
+      if(conflittoRuolo){
+      let controllo;
+      try {
+        controllo = await supabase.rpc("get_changes", { p_user_id:userId, p_since:statoLocale.cursoreBase || null });
+      } catch (e) {
+        segnalaErroreSoloLog(e?.message||String(e), "Controllo conflitti sincronizzazione offline");
+        return;
+      }
+      if(controllo.error){
+        segnalaErroreSoloLog(controllo.error, "Controllo conflitti sincronizzazione offline");
+        return;
+      }
+      const righeRemote = righeModificateDaAltri(controllo.data, statoLocale.id);
+      if(righeRemote.length>0 || statoServer){
+        const tabellaChanges = { gruppi_modelli:"gruppi" };
+        const serializzaStabile = v=>{
+          if(Array.isArray(v)) return `[${v.map(serializzaStabile).join(",")}]`;
+          if(v && typeof v==="object") return `{${Object.keys(v).sort().map(k=>`${JSON.stringify(k)}:${serializzaStabile(v[k])}`).join(",")}}`;
+          return JSON.stringify(v===undefined||v===null ? "" : v);
+        };
+        const tuttiUguali = coda.every(op=>{
+          const tab = tabellaChanges[op.table] || op.table;
+          const id = op.payload?.id || op.match?.id;
+          if(!id) return false;
+          if(op.tipo==="delete"){
+            return (controllo.data?.eliminati||[]).some(e=>(e.tabella||e.table)===op.table && String(e.id)===String(id));
+          }
+          const riga = (controllo.data?.[tab]||[]).find(r=>String(r.id)===String(id));
+          if(!riga || !op.payload || typeof op.payload!=="object") return false;
+          return Object.entries(op.payload).every(([k,v])=>{
+            if(k==="id") return true;
+            const remoto = riga[k];
+            return serializzaStabile(v)===serializzaStabile(remoto);
+          });
+        });
+        if(tuttiUguali){
+          try{
+            localStorage.setItem("turnipm_sync_conflitto_locale_v1", JSON.stringify({
+              dispositivo:statoLocale.id, salvatoIl:new Date().toISOString(), risolto:"modifiche remote identiche", operazioni:coda,
+            }));
+          }catch(e){
+            segnalaErrore(e, "Salvataggio recupero conflitto offline");
+            return;
+          }
+          scriviCodaSync([]);
+          autorizzaRicezioneSupabase();
+          setDispositivoInModifica(false);
+          await sincronizzaOra();
+          return;
+        }
+        const dettagliLocali = [...new Set(coda.map(o=>{
+          const nomiTabelle = { events:"eventi", modelli:"modelli", calendars:"calendari", rotazioni:"rotazioni", colori:"colori", gruppi_modelli:"gruppi", user_settings:"impostazioni" };
+          const campi = Object.entries(o.payload||{})
+            .filter(([k])=>!["id","user_id","updated_at","modificato_da","modificato_il"].includes(k) && !/secret|password|token/i.test(k))
+            .map(([k,v])=>{
+              let valore = typeof v==="string" ? v : (JSON.stringify(v) ?? String(v));
+              if(valore.length>80) valore = `${valore.slice(0,77)}...`;
+              return `${k}=${valore}`;
+            });
+          const azione = { insert:"aggiunta", update:"modifica", delete:"cancellazione", upsert:"salvataggio" }[o.tipo] || o.tipo || "modifica";
+          return `${azione} ${nomiTabelle[o.table]||o.table||"dati"}${campi.length?`: ${campi.join(", ")}`:o.contesto?`: ${o.contesto}`:""}`;
+        }))];
+        const dettagliRemoti = righeRemote.slice(0,20).map(r=>{
+          const tabella = r.tabella || r.table || "dati";
+          const nome = r.label || r.titolo || r.name || r.id || "voce senza nome";
+          return `${tabella}: ${nome} (${r.modificato_da}, ${r.modificato_il||"orario non disponibile"})`;
+        });
+        if(dettagliRemoti.length===0){
+          dettagliRemoti.push(`${statoServer.ultima_operazione||"modifica"} ${statoServer.ultima_tabella||"dati"} ${statoServer.ultima_riga||""} (${statoServer.device_id}, ${statoServer.modificato_il})`);
+        }
+        const scegliLocale = window.confirm(
+          `Conflitto: questo dispositivo e un altro hanno modifiche da sincronizzare.\n\n`+
+          `Modifiche locali (${dettagliLocali.length}):\n• ${dettagliLocali.slice(0,20).join("\n• ")}\n\n`+
+          `Modifiche remote (${righeRemote.length}):\n• ${dettagliRemoti.join("\n• ")}\n\n`+
+          `OK = mantieni e invia le modifiche locali.\nAnnulla = ricarica i dati remoti; le modifiche locali verranno archiviate per recupero.`
+        );
+        if(!scegliLocale){
+          try{
+            localStorage.setItem("turnipm_sync_conflitto_locale_v1", JSON.stringify({
+              dispositivo:statoLocale.id, salvatoIl:new Date().toISOString(), operazioni:coda,
+            }));
+          }catch(e){
+            segnalaErrore(e, "Salvataggio recupero conflitto offline");
+            return;
+          }
+          scriviCodaSync([]);
+          autorizzaRicezioneSupabase();
+          setDispositivoInModifica(false);
+          try { localStorage.setItem("turnipm_pull_da_supabase", "1"); } catch(e) {
+            segnalaErrore(e, "Preparazione ricezione modifiche remote");
+            return;
+          }
+          window.location.reload();
+          return;
+        }
+      }
+      }
+    }
 
     // Deduplica le operazioni di inserimento eventi in coda per evitare di
     // inserire duplicati se l'utente ha premuto più volte import o sync offline.
@@ -2268,6 +2474,8 @@ export function useAppCore(session){
     if(typeof navigator!=="undefined" && navigator.onLine===false) return;
     const ops = leggiOpExtraHols();
     if(ops.length===0) return;
+    registraModificaLocale();
+    scrittureInVoloRef.current++;
     flushExtraHolsRef.current = true;
     try{
       const { data, error:errLettura } = await supabase.from("user_settings").select("extra_hols").eq("user_id", userId).maybeSingle();
@@ -2285,11 +2493,13 @@ export function useAppCore(session){
       // rete caduta: le operazioni restano in coda e si riprova al prossimo giro
     }finally{
       flushExtraHolsRef.current = false;
+      scrittureInVoloRef.current = Math.max(0, scrittureInVoloRef.current-1);
     }
   }
 
   async function saveSettings(updates={}, opzioni={}){
     ultimaModificaLocaleRef.current = Date.now();
+    if(Object.keys(updates||{}).length>0) registraModificaLocale();
     // Giorni importanti / festivi personali: PRIMA in locale, poi in coda verso Supabase (vedi sopra).
     const { extra_hols: nuovaExtraHols, ...altri } = updates;
     if(nuovaExtraHols!==undefined){
@@ -3864,13 +4074,29 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
   async function eseguiSync(opz={}){
     if(!userId) return { tipo:"errore", msg:"❌ Accedi per sincronizzare" };
     if(typeof navigator!=="undefined" && navigator.onLine===false) return { tipo:"offline", msg:"❌ Sei offline: impossibile sincronizzare. I tuoi dati locali non sono stati toccati." };
-    if(sincInCorsoRef.current || scrittureInVoloRef.current>0) return { tipo:"occupato", msg:"⏳ C'è già un salvataggio o una sincronizzazione in corso: riprova tra poco." };
+    if(sincInCorsoRef.current || scrittureInVoloRef.current>0 || gruppiInCaricamentoRef.current) return { tipo:"occupato", msg:"⏳ C'è già un salvataggio o una sincronizzazione in corso: riprova tra poco." };
     let inCoda=0; try{ inCoda=(leggiCodaSync()||[]).length; }catch(e){}
     if(inCoda>0) return { tipo:"coda", msg:`🕓 Ci sono ${inCoda} modifiche di questo dispositivo non ancora inviate a Supabase. Aspetta che partano (serve linea) e riprova: così non si rischia di perderle.` };
     sincInCorsoRef.current = true;
     try{
       const inizioSync = Date.now();
       const mioId = idDispositivo();
+      const statoLocalePrimaSync = leggiStatoModificaDispositivo();
+      const statoServer = await leggiStatoDispositivoRemoto();
+      if(statoServer) salvaRevisioneDispositivo(statoServer.revisione);
+      if(statoServer?.device_id === mioId){
+        if(!statoLocalePrimaSync){
+          marcaDispositivoInModifica(statoServer.modificato_il || new Date().toISOString(), null, statoServer.revisione);
+        }
+        setDispositivoInModifica(true);
+        return { tipo:"protetta", msg:"🔒 Questo dispositivo è l'ultimo che ha modificato i dati: ricezione da Supabase sospesa. I backup in uscita restano attivi." };
+      }
+      if(statoLocalePrimaSync && statoServer){
+        autorizzaRicezioneSupabase();
+        setDispositivoInModifica(false);
+      } else if(statoLocalePrimaSync && !statoServer){
+        return { tipo:"protetta", msg:"🔒 Stato dispositivo non ancora registrato su Supabase. Per sicurezza non applico aggiornamenti in ingresso." };
+      }
       let cursore=null; try{ cursore=localStorage.getItem(CURSORE_SYNC_KEY); }catch(e){}
       const loc = storeRef.current || store;
       const modelliCor = modelliRef.current && modelliRef.current.length ? modelliRef.current : modelli;
@@ -3897,8 +4123,8 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       const {data:chGrezzo, error:errCh} = await supabase.rpc("get_changes", { p_user_id:userId, p_since:da });
       if(errCh) throw errCh;
       if(!chGrezzo?.server_now) throw new Error("Risposta del server non valida");
-      // SINCRONIZZAZIONE AUTOMATICA: le righe scritte da QUESTO dispositivo (stesso ID) si ignorano: sono gia' qui e il
-      // server ne ha solo l'eco. Si prendono solo quelle degli altri dispositivi. Con «Sincronizza ora» si applica tutto.
+      // Le righe scritte da questo dispositivo sono già in locale; le altre si applicano solo
+      // quando il registro condiviso conferma che questo dispositivo non è l'editor attivo.
       const ch = opz.auto ? filtraModificheAltriDispositivi(chGrezzo, mioId) : chGrezzo;
       let elim = ch.eliminati||[];
       if(vecchio){
@@ -4036,6 +4262,21 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
         }
       }
 
+      let autocompleteNuovi = null; let nAutocomplete = 0;
+      if(statoServer?.device_id !== mioId){
+        const { data:acRows, error:acError } = await dbSelectTutto("autocomplete_valori", {
+          matchObj:{ user_id:userId }, orderBy:"valore", contesto:"Sincronizzazione suggerimenti",
+        });
+        if(acError) throw acError;
+        const ricevuti = { titolo:[], nome_visualizzato:[], auto:[], luogo:[], collega:[] };
+        (acRows||[]).forEach(r=>{ if(ricevuti[r.campo]) ricevuti[r.campo].push(r.valore); });
+        const stabili = x=>JSON.stringify(Object.fromEntries(Object.keys(x||{}).sort().map(k=>[k,[...(x[k]||[])].sort()])));
+        if(stabili(ricevuti)!==stabili(autocompleteValori||{})){
+          autocompleteNuovi = ricevuti;
+          nAutocomplete = 1;
+        }
+      }
+
       // ── IMPOSTAZIONI (user_settings): giorni importanti/festivi personali, colore domeniche e festivi,
       // quartine (dentro report_settings), colori delle fasce, festività attive. Non stanno nelle tabelle di get_changes.
       // Si rilegge la riga dal server e si applica solo ciò che è DIVERSO; i giorni importanti si fondono con le modifiche locali in coda.
@@ -4100,7 +4341,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
 
       const nEv=evCambiati.length, nMod=modCambiati.length, nCal=calCambiati.length, nRot=rotCambiate.length;
       const totElim = elimEv.length + elimCal.size + elimMod.size + elimRot.size;
-      const nessunaNovita = nEv+nMod+nCal+nRot+nCol+nGru+nExtra===0 && totElim===0;
+      const nessunaNovita = nEv+nMod+nCal+nRot+nCol+nGru+nExtra+nAutocomplete===0 && totElim===0;
       // Regola dell'80%: se l'aggiornamento cambia piu' dell'80% dei dati di questo dispositivo, chiedo se continuare o annullare.
       const totLocale = nEvLocali + modelliCor.length + (loc.calendars||[]).length + (rotazioni||[]).length;
       const totCambi = nEv+nMod+nCal+nRot+totElim;
@@ -4114,14 +4355,31 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
         }
       }
       if(!nessunaNovita){
+        const statoLocaleAttuale = leggiStatoModificaDispositivo();
+        const statoServerAttuale = await leggiStatoDispositivoRemoto();
+        if(statoServerAttuale) salvaRevisioneDispositivo(statoServerAttuale.revisione);
+        if(Number(statoServerAttuale?.revisione||0)!==Number(statoServer?.revisione||0)){
+          return { tipo:"occupato", msg:"⏳ Supabase è cambiato durante il controllo. Riprovo a sincronizzare i dati aggiornati." };
+        }
+        if(statoLocaleAttuale && Date.parse(statoLocaleAttuale.modificatoIl) >= inizioSync){
+          return { tipo:"protetta", msg:"🔒 È stata rilevata una modifica locale durante il controllo. Nessun dato remoto è stato applicato." };
+        }
+        if(statoServerAttuale?.device_id === mioId || (statoLocaleAttuale && !statoServerAttuale)){
+          return { tipo:"protetta", msg:"🔒 È stata rilevata una modifica locale durante il controllo. Nessun dato remoto è stato applicato." };
+        }
+        if(statoLocaleAttuale && statoServerAttuale){
+          autorizzaRicezioneSupabase();
+          setDispositivoInModifica(false);
+        }
         impostaSorgenteLog("remoto");
-        setStore(s=>({ ...s, calendars, events, ...(extraHolsNuovi ? { extraHols: extraHolsNuovi } : {}), ...(impostazioniNuove||{}) }));
+        setStoreRaw(s=>({ ...s, calendars, events, ...(extraHolsNuovi ? { extraHols: extraHolsNuovi } : {}), ...(impostazioniNuove||{}) }));
         if(extraHolsNuovi) saveExtraHolsLocale(extraHolsNuovi);
-        if(nMod>0 || elimMod.size>0) setModelli(modelliNuovi);
-        if(nRot>0 || elimRot.size>0) setRotazioni(rotNuove);
-        if(coloriNuovi) setColoriExtra(coloriNuovi);
-        if(gruppiNuovi) setGruppi(gruppiNuovi);
-        if(configReportNuove){ conteggioConfigsRef.current = configReportNuove; setConteggioConfigs(configReportNuove); }
+        if(nMod>0 || elimMod.size>0) setModelliRaw(modelliNuovi);
+        if(nRot>0 || elimRot.size>0) setRotazioniRaw(rotNuove);
+        if(coloriNuovi) setColoriExtraRaw(coloriNuovi);
+        if(gruppiNuovi) setGruppiRaw(gruppiNuovi);
+        if(autocompleteNuovi) setAutocompleteValoriRaw(autocompleteNuovi);
+        if(configReportNuove){ conteggioConfigsRef.current = configReportNuove; setConteggioConfigsRaw(configReportNuove); }
         saveToLocalStorage(events, calendars, modelliNuovi, calId, impostazioniNuove||{});
         setTimeout(()=>impostaSorgenteLog("locale"), 1500);
       }
@@ -4137,6 +4395,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       if(nRot) parti.push(`${nRot} ${nRot===1?"rotazione":"rotazioni"}`);
       if(nCol) parti.push(`colori`);
       if(nGru) parti.push(`gruppi`);
+      if(nAutocomplete) parti.push(`suggerimenti`);
       if(nExtra) parti.push(`impostazioni/colori`);
       if(nessunaNovita) return { tipo:"nessuna", msg:"✅ Già aggiornato: nessuna novità su Supabase." };
       return { tipo:"ok", cambiati:parti.join(", "), msg:`✅ Aggiornato. Cambiati: ${parti.join(", ")||"nessuno"}${totElim?` · eliminati: ${totElim}`:""}.` };
@@ -4154,18 +4413,34 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
   const gruppiInCaricamentoRef = useRef(false);
   async function caricaGruppiUnaVolta(){
     if(!userId || !backupAttivo || gruppiInCaricamentoRef.current || sincInCorsoRef.current || scrittureInVoloRef.current>0) return;
+    if(leggiStatoModificaDispositivo()) return;
     try{ if(localStorage.getItem("turnipm_gruppi_caricati_v1")==="1") return; }catch(e){}
     if(typeof navigator!=="undefined" && navigator.onLine===false) return;
     let inCoda=0; try{ inCoda=(leggiCodaSync()||[]).length; }catch(e){}
     if(inCoda>0) return;
     gruppiInCaricamentoRef.current = true;
     try{
+      const statoServer = await leggiStatoDispositivoRemoto();
+      if(statoServer) salvaRevisioneDispositivo(statoServer.revisione);
+      if(statoServer?.device_id === idDispositivo()){
+        marcaDispositivoInModifica(statoServer.modificato_il || new Date().toISOString(), null, statoServer.revisione);
+        setDispositivoInModifica(true);
+        return;
+      }
       const {data:gRows, error:eG} = await dbSelectTutto("gruppi_modelli", {matchObj:{user_id:userId}, contesto:"Primo caricamento gruppi"});
       if(eG) throw eG;
       const {data:mRows, error:eM} = await dbSelectTutto("modelli", {matchObj:{user_id:userId}, contesto:"Primo caricamento gruppi \u2014 modelli", colonne:"id,gruppo_a,gruppo_b"});
       if(eM) throw eM;
       let inCoda2=0; try{ inCoda2=(leggiCodaSync()||[]).length; }catch(e){}
       if(inCoda2>0) return; // nel frattempo e' nata una modifica locale: riprovo piu' tardi
+      const statoSubitoPrimaDiScrivere = await leggiStatoDispositivoRemoto();
+      if(Number(statoSubitoPrimaDiScrivere?.revisione||0)!==Number(statoServer?.revisione||0)) return;
+      if(leggiStatoModificaDispositivo()) return;
+      if(statoSubitoPrimaDiScrivere?.device_id === idDispositivo()){
+        marcaDispositivoInModifica(statoSubitoPrimaDiScrivere.modificato_il || new Date().toISOString(), null, statoSubitoPrimaDiScrivere.revisione);
+        setDispositivoInModifica(true);
+        return;
+      }
       const nuoviGruppi = (gRows||[]).map(mapGruppoDb)
         .sort((a,b)=> a.sortOrder!==b.sortOrder ? a.sortOrder-b.sortOrder : String(a.id).localeCompare(String(b.id)));
       const perId = new Map((mRows||[]).map(r=>[r.id, r]));
@@ -4178,10 +4453,10 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
         if((m.gruppoA||null)===a && (m.gruppoB||null)===b) return m;
         cambiati++; return { ...m, gruppoA:a, gruppoB:b };
       });
-      setGruppi(nuoviGruppi);
+      setGruppiRaw(nuoviGruppi);
       if(cambiati>0){
         modelliRef.current = nuoviModelli;
-        setModelli(nuoviModelli);
+        setModelliRaw(nuoviModelli);
         saveToLocalStorage(undefined, undefined, nuoviModelli);
       }
       try{ localStorage.setItem("turnipm_gruppi_caricati_v1","1"); }catch(e){}
@@ -4206,6 +4481,30 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     const r = await eseguiSync();
     if(r.tipo==="ok" || r.tipo==="nessuna") registraAttivita("Sincronizza ora", r.msg, { chiave:"sync-ora", supabase:"n/a" });
     avvisa(r.msg, "fine", r.tipo==="ok" || r.tipo==="nessuna" || r.tipo==="annullata");
+  }
+
+  async function autorizzaRicezioneManuale(){
+    if(!backupAttivo){
+      setEsitoExportSupabase({ titolo:"Sincronizzazione", stato:"fine", ok:false, messaggio:"Collega un account Supabase per autorizzare la ricezione su questo dispositivo." });
+      return;
+    }
+    const coda = leggiCodaSync();
+    if(coda.length>0){
+      setEsitoExportSupabase({ titolo:"Sincronizzazione", stato:"fine", ok:false, messaggio:"Ci sono modifiche locali non ancora inviate. Risolvi prima la coda o il conflitto: non ho attivato la ricezione." });
+      return;
+    }
+    if(!window.confirm("Autorizzare questo dispositivo a ricevere e applicare modifiche da Supabase? Le modifiche locali e quelle remote possono entrare in conflitto.")) return;
+    try {
+      const { error } = await supabase.rpc("rilascia_dispositivo_modifica");
+      if(error) throw error;
+    } catch(e) {
+      segnalaErrore(e, "Rilascio ruolo dispositivo");
+      setEsitoExportSupabase({ titolo:"Sincronizzazione", stato:"fine", ok:false, messaggio:"Non ho potuto rilasciare il ruolo su Supabase; la ricezione resta sospesa. " + (e?.message||e) });
+      return;
+    }
+    autorizzaRicezioneSupabase();
+    setDispositivoInModifica(false);
+    await sincronizzaOra();
   }
 
   // Sincronizzazione AUTOMATICA: silenziosa, in background, solo lettura.
@@ -4251,7 +4550,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     try{
       const quandoCambia = ()=>{ clearTimeout(timerRt); timerRt = setTimeout(()=>lancia("tempo reale"), 1200); };
       canale = supabase.channel("turni-sync-"+userId);
-      ["events","modelli","calendars","rotazioni","colori","gruppi_modelli"].forEach(t=>canale.on("postgres_changes", { event:"*", schema:"public", table:t }, quandoCambia));
+      ["events","modelli","calendars","rotazioni","colori","gruppi_modelli","autocomplete_valori","dispositivi_stato"].forEach(t=>canale.on("postgres_changes", { event:"*", schema:"public", table:t }, quandoCambia));
       // impostazioni (giorni importanti / festivi personali): serve user_settings nella pubblicazione realtime (vedi realtime-user-settings.sql)
       canale.on("postgres_changes", { event:"*", schema:"public", table:"user_settings" }, quandoCambia);
       canale.subscribe(stato=>{
@@ -8925,7 +9224,7 @@ const importsRecenti = useMemo(()=>{
     handleExportSupabase,
     handleOpenImportSupabase,
     handleVerificaSupabase,
-    esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase, sincronizzaOra, syncAuto, impostaSyncAuto,
+    esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase, sincronizzaOra, syncAuto, impostaSyncAuto, dispositivoInModifica, autorizzaRicezioneManuale,
     handleRestoreBackup,
     handleEsportaBackupLocale,
     handleFileSelezionatoImportLocale,

@@ -731,15 +731,8 @@ export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocom
 // ─────────────────────────────────────────────────────────────────────
 // BACKUP LOCALE COMPLETO — export/import, indipendente da Supabase.
 // ─────────────────────────────────────────────────────────────────────
-// Legge/scrive TUTTE le chiavi presenti in localStorage per questa app,
-// senza elencarle una per una a mano: qualunque chiave esista oggi (o
-// venga aggiunta in futuro da qualunque parte del codice) viene inclusa
-// automaticamente. Non è una selezione di "quello che serve": è un dump
-// 1:1 dell'intero localStorage del dominio, con un unico filtro di
-// sicurezza per non catturare eventuali chiavi di ALTRI siti che
-// condividono lo stesso storage (qui non applicabile nella pratica, dato
-// che ogni dominio ha il proprio localStorage isolato dal browser, ma il
-// filtro resta come garanzia esplicita piuttosto che implicita).
+// Legge/scrive le chiavi applicative locali, escludendo identità del device,
+// cursori e code di sincronizzazione che non devono essere copiati su un altro dispositivo.
 const BACKUP_LOCALE_VERSIONE = 1;
 
 // Categorie selezionabili per il backup: ogni voce elenca i CAMPI dentro
@@ -761,6 +754,12 @@ const LS_LOG_ERRORI_KEY = "turnipm_log_errori_v1";
 const LS_ERRORI_SILENZIATI_KEY = "turnipm_errori_silenziati_v1";
 const LS_CODA_SYNC_KEY = "turnipm_coda_sync_v1";
 const LS_REGISTRO_IMPORT_KEY = "turnipm_registro_import_v1";
+const CHIAVI_NON_TRASFERIBILI = new Set([
+  "turnipm_id_dispositivo", "turnipm_dispositivo_in_modifica_v1", "turnipm_device_revision_v1",
+  "turnipm_sync_cursore", "turnipm_base_conteggio_configs_v1", "turnipm_coda_sync_v1",
+  "turnipm_extrahols_ops_v1", "turnipm_pull_da_supabase", "turnipm_gruppi_caricati_v1",
+  "turnipm_sync_conflitto_locale_v1",
+]);
 
 export const CATEGORIE_BACKUP_LOCALE = [
   { id: "calendari", label: "Calendari", campiCache: ["calendars"], obbligatorio: true },
@@ -817,6 +816,7 @@ export function esportaBackupLocaleCompleto({ dataInizio = "", dataFine = "", ca
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k == null) continue;
+      if (CHIAVI_NON_TRASFERIBILI.has(k)) continue;
       if (filtraPerCategoria && chiaviIntereEscluse.has(k)) continue; // categoria "log tecnici" ecc. deselezionata
       let valoreGrezzo = null;
       try { valoreGrezzo = localStorage.getItem(k); } catch { continue; }
@@ -905,8 +905,9 @@ export function importaBackupLocaleCompleto(backup) {
   risultato.filtroPeriodo = backup._filtroPeriodo || null;
   const chiavi = backup.localStorage;
   const nomiChiavi = Object.keys(chiavi);
-  risultato.chiaviTotali = nomiChiavi.length;
-  for (const k of nomiChiavi) {
+  const trasferibili = nomiChiavi.filter(k=>!CHIAVI_NON_TRASFERIBILI.has(k));
+  risultato.chiaviTotali = trasferibili.length;
+  for (const k of trasferibili) {
     try {
       const voce = chiavi[k];
       // grezzo è la fonte di verità per l'import: è esattamente ciò che
