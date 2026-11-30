@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./11-supabase";
+import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 
 // Blocco nelle Impostazioni → Backup automatici: scelta di frequenza e numero delle copie PER MODELLO,
 // data dell'ultimo backup riuscito (completo e per modello) e avviso se un backup non parte.
@@ -35,9 +36,11 @@ export function BackupModelliConfigEStato({ T, userId }) {
     try {
       localStorage.setItem(chiaveConfigLocale(userId), JSON.stringify(nuova));
     } catch (e) {
+      registraErrorePersistenzaLocale(chiaveConfigLocale(userId), e);
       setMsg("❌ Impostazione non salvata sul dispositivo: " + (e?.message || e));
       return;
     }
+    confermaPersistenzaLocale(chiaveConfigLocale(userId));
     setCfg(nuova); setMsg("");
     try {
       const { error } = await supabase.rpc("backup_modelli_config_salva", { p_frequenza: frequenza, p_max: max });

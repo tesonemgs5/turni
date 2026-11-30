@@ -1,5 +1,6 @@
     import { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from "./11-supabase";
+import { registraErrorePersistenzaLocale, confermaPersistenzaLocale } from "./45-persistenza-locale.js";
 import { scriviEsitoImport } from "./22-backup-stato";
 import { ordineAttivo, impostaOrdineAttivo, posDaRiga, colonnePosizione, payloadPosCambiate, scambiaOrdini, mapGruppoDb, colGruppo, BANDA_A, classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
 import { stessoHexColore, calcolaOrdineModelli, calcolaOrdineVisuale, classificaFasciaOrariaModello, calcolaOrdineRiordinoFasce, tipoProtrazionePerTitolo } from "./26-ordine-modelli";
@@ -77,6 +78,7 @@ const NOME_CAL_TURNI_STELLA = "COT";
 export function useAppCore(session){
   const today = new Date();
   const isInitialized = useRef(false);
+  const applicandoSnapshotLocale = useRef(false);
   const [dispositivoInModifica, setDispositivoInModifica] = useState(()=>!!leggiStatoModificaDispositivo());
   function registraModificaLocale() {
     if (!isInitialized.current) return;
@@ -102,10 +104,7 @@ export function useAppCore(session){
     const precedente = storeRef.current;
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(precedente) : valoreONuovoValore;
     if(nuovo===precedente) return;
-    if(isInitialized.current){
-      const salvato = saveToLocalStorage(nuovo.events, nuovo.calendars, modelliRef.current);
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale calendario");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ store:nuovo })) return;
     storeRef.current = nuovo;
     setStoreRaw(nuovo);
     registraModificaLocale();
@@ -398,16 +397,35 @@ export function useAppCore(session){
     return out;
   }
 
-  function salvaSnapshotLocale(){
-    const corrente = storeRef.current||store;
-    const salvato = saveToLocalStorage(corrente.events, corrente.calendars, modelliRef.current, calId, {
-      rotazioni:rotazioniRef.current,
-      coloriExtra:coloriExtraRef.current,
-      gruppi:gruppiRef.current,
-      autocompleteValori:autocompleteValoriRef.current,
-    });
-    if(!salvato) segnalaErrore({message:"I dati non sono stati salvati sul dispositivo; backup remoto annullato."}, "Salvataggio locale prima del backup");
-    return salvato;
+  function salvaSnapshotLocale(override={}){
+    const corrente = override.store || storeRef.current || store;
+    return saveToLocalStorage(
+      override.events !== undefined ? override.events : corrente.events,
+      override.calendars !== undefined ? override.calendars : corrente.calendars,
+      override.modelli !== undefined ? override.modelli : modelliRef.current,
+      override.calId !== undefined ? override.calId : calId,
+      {
+        theme:corrente.theme,
+        extraHols:override.extraHols !== undefined ? override.extraHols : corrente.extraHols,
+        reports:override.reports !== undefined ? override.reports : corrente.reports,
+        reportSettings:override.reportSettings !== undefined ? override.reportSettings : corrente.reportSettings,
+        fasceAutomatiche:corrente.fasceAutomatiche,
+        sundayColor:corrente.sundayColor,
+        holidayColor:corrente.holidayColor,
+        nationalHolsEnabled:corrente.nationalHolsEnabled,
+        calEventRows:corrente.calEventRows,
+        calRow1Field:corrente.calRow1Field,
+        calRow2Field:corrente.calRow2Field,
+        rotazioni:override.rotazioni !== undefined ? override.rotazioni : rotazioniRef.current,
+        coloriExtra:override.coloriExtra !== undefined ? override.coloriExtra : coloriExtraRef.current,
+        gruppi:override.gruppi !== undefined ? override.gruppi : gruppiRef.current,
+        autocompleteValori:override.autocompleteValori !== undefined ? override.autocompleteValori : autocompleteValoriRef.current,
+        indennita:override.indennita !== undefined ? override.indennita : indennitaRef.current,
+        valoreTicket:override.valoreTicket !== undefined ? override.valoreTicket : valoreTicketRef.current,
+        conteggioConfigs:override.conteggioConfigs !== undefined ? override.conteggioConfigs : conteggioConfigsRef.current,
+        ...override.extra,
+      },
+    );
   }
 
   async function scriviConBackupInterno({ tipo, table, payload, matchObj, contesto, ts, eventsPerSheets, calendarsPerSheets, modelliPerSheets, opzioni={} }){
@@ -624,11 +642,7 @@ export function useAppCore(session){
       );
     }
     if(puliti===precedente) return;
-    if(isInitialized.current){
-      const corrente = storeRef.current||store;
-      const salvato = saveToLocalStorage(corrente.events, corrente.calendars, puliti);
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale modelli");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ modelli:puliti })) return;
     modelliRef.current = puliti;
     setModelliRaw(puliti);
     registraModificaLocale();
@@ -647,7 +661,7 @@ export function useAppCore(session){
     impostaOrdineAttivo(n);
     const scambiati = (modelliRef.current||[]).map(scambiaOrdini);
     setModelli(scambiati);
-    try{ saveToLocalStorage(store.events, store.calendars, scambiati, calId); }catch(e){}
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ modelli:scambiati })) return;
     setOrdineModelliStato(n);
   }
   const [showSortMenu, setShowSortMenu] = useState(false);
@@ -686,10 +700,7 @@ export function useAppCore(session){
     const precedente = gruppiRef.current;
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(precedente) : valoreONuovoValore;
     if(nuovo===precedente) return;
-    if(isInitialized.current){
-      const salvato = saveDatiSessioneLocale({gruppi:nuovo});
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale gruppi");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ gruppi:nuovo })) return;
     gruppiRef.current = nuovo;
     setGruppiRaw(nuovo);
     registraModificaLocale();
@@ -700,10 +711,7 @@ export function useAppCore(session){
     const precedente = coloriExtraRef.current;
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(precedente) : valoreONuovoValore;
     if(nuovo===precedente) return;
-    if(isInitialized.current){
-      const salvato = saveDatiSessioneLocale({coloriExtra:nuovo});
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale colori");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ coloriExtra:nuovo })) return;
     coloriExtraRef.current = nuovo;
     setColoriExtraRaw(nuovo);
     registraModificaLocale();
@@ -721,10 +729,7 @@ export function useAppCore(session){
     const precedente = autocompleteValoriRef.current;
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(precedente) : valoreONuovoValore;
     if(nuovo===precedente) return;
-    if(isInitialized.current){
-      const salvato = saveDatiSessioneLocale({autocompleteValori:nuovo});
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale autocomplete");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ autocompleteValori:nuovo })) return;
     autocompleteValoriRef.current = nuovo;
     setAutocompleteValoriRaw(nuovo);
     registraModificaLocale();
@@ -747,10 +752,7 @@ export function useAppCore(session){
       );
     }
     if(puliti===precedente) return;
-    if(isInitialized.current){
-      const salvato = saveDatiSessioneLocale({rotazioni:puliti});
-      if(!salvato) segnalaErrore({message:"La modifica non è stata salvata sul dispositivo; backup remoto annullato."}, "Salvataggio locale rotazioni");
-    }
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ rotazioni:puliti })) return;
     rotazioniRef.current = puliti;
     setRotazioniRaw(puliti);
     registraModificaLocale();
@@ -828,9 +830,19 @@ export function useAppCore(session){
     }catch(e){}
     return "mese";
   });
+  function salvaPreferenzaReportLocale(chiave, valore){
+    try{
+      localStorage.setItem(chiave, valore);
+      confermaPersistenzaLocale(chiave);
+      return true;
+    }catch(e){
+      registraErrorePersistenzaLocale(chiave, e);
+      return false;
+    }
+  }
   function setReportIntervalPersistito(v){
+    if(!salvaPreferenzaReportLocale('reportInterval', v)) return;
     setReportInterval(v);
-    try{ localStorage.setItem('reportInterval', v); }catch(e){}
   }
   // Il mese corrente avanza automaticamente; una scelta manuale resta fissa.
   const [reportMeseStato, setReportMeseStato] = useState(()=>{
@@ -846,28 +858,22 @@ export function useAppCore(session){
   const reportMeseSegueCorrente = reportMeseStato.segueCorrente;
   function setReportMeseSel(valore){
     const mese = typeof valore==="function" ? valore(reportMeseSel) : valore;
+    if(!salvaPreferenzaReportLocale('reportMeseSel', `${mese.anno}-${mese.mese}`)) return;
+    if(!salvaPreferenzaReportLocale('reportMeseSegueCorrente', "0")) return;
     setReportMeseStato({mese, segueCorrente:false});
-    try{
-      localStorage.setItem('reportMeseSel', `${mese.anno}-${mese.mese}`);
-      localStorage.setItem('reportMeseSegueCorrente', "0");
-    }catch(e){}
   }
   function selezionaReportMese(anno, mese){
     setReportMeseSel({anno, mese});
   }
   function impostaReportMeseCorrente(seguire){
     const mese = seguire ? meseCorrenteReport() : reportMeseSel;
+    if(!salvaPreferenzaReportLocale('reportMeseSegueCorrente', seguire ? "1" : "0")) return;
+    if(seguire && !salvaPreferenzaReportLocale('reportMeseSel', `${mese.anno}-${mese.mese}`)) return;
     setReportMeseStato({mese, segueCorrente:seguire});
-    try{
-      localStorage.setItem('reportMeseSegueCorrente', seguire ? "1" : "0");
-      if(seguire) localStorage.setItem('reportMeseSel', `${mese.anno}-${mese.mese}`);
-    }catch(e){}
   }
   useEffect(()=>{
-    try{
-      localStorage.setItem('reportMeseSegueCorrente', reportMeseSegueCorrente ? "1" : "0");
-      if(reportMeseSegueCorrente) localStorage.setItem('reportMeseSel', `${reportMeseSel.anno}-${reportMeseSel.mese}`);
-    }catch(e){}
+    if(!salvaPreferenzaReportLocale('reportMeseSegueCorrente', reportMeseSegueCorrente ? "1" : "0")) return;
+    if(reportMeseSegueCorrente && !salvaPreferenzaReportLocale('reportMeseSel', `${reportMeseSel.anno}-${reportMeseSel.mese}`)) return;
     if(!reportMeseSegueCorrente) return undefined;
     let timer;
     const aggiornaMese = ()=>{
@@ -905,12 +911,12 @@ export function useAppCore(session){
     try{ return localStorage.getItem('reportDateTo')||""; }catch(e){ return ""; }
   });
   function setReportDateFromPersistito(v){
+    if(!salvaPreferenzaReportLocale('reportDateFrom', v||"")) return;
     setReportDateFrom(v);
-    try{ localStorage.setItem('reportDateFrom', v||""); }catch(e){}
   }
   function setReportDateToPersistito(v){
+    if(!salvaPreferenzaReportLocale('reportDateTo', v||"")) return;
     setReportDateTo(v);
-    try{ localStorage.setItem('reportDateTo', v||""); }catch(e){}
   }
   // Intervalli personalizzati memorizzati: {id,from,to} salvati dall'utente
   // per riselezionare con un tap un periodo ricorrente, invece di reimpostare
@@ -922,8 +928,8 @@ export function useAppCore(session){
     }catch(e){ return []; }
   });
   function persistIntervalliSalvati(lista){
+    if(!salvaPreferenzaReportLocale('intervalliSalvati', JSON.stringify(lista))) return;
     setIntervalliSalvati(lista);
-    try{ localStorage.setItem('intervalliSalvati', JSON.stringify(lista)); }catch(e){}
   }
   function salvaIntervalloCorrente(){
     if(!reportDateFrom||!reportDateTo) return;
@@ -941,30 +947,35 @@ export function useAppCore(session){
   const [openReportConfig, setOpenReportConfig] = useState(null);
   const [showIntervalPicker, setShowIntervalPicker] = useState(false);
   const [indennita, setIndennitaRaw] = useState({ diurno:"", notturno:"", festivo:"", notturno_festivo:"" });
+  const indennitaRef = useRef(indennita);
   function setIndennita(valoreONuovoValore){
-    setIndennitaRaw(prev=>{
-      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
-      if(nuovo!==prev) registraModificaLocale();
-      return nuovo;
-    });
+    const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(indennitaRef.current) : valoreONuovoValore;
+    if(nuovo===indennitaRef.current) return;
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ indennita:nuovo })) return;
+    indennitaRef.current = nuovo;
+    setIndennitaRaw(nuovo);
+    registraModificaLocale();
   }
   const [valoreTicket, setValoreTicketRaw] = useState("");
+  const valoreTicketRef = useRef(valoreTicket);
   function setValoreTicket(valoreONuovoValore){
-    setValoreTicketRaw(prev=>{
-      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
-      if(nuovo!==prev) registraModificaLocale();
-      return nuovo;
-    });
+    const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(valoreTicketRef.current) : valoreONuovoValore;
+    if(nuovo===valoreTicketRef.current) return;
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ valoreTicket:nuovo })) return;
+    valoreTicketRef.current = nuovo;
+    setValoreTicketRaw(nuovo);
+    registraModificaLocale();
   }
   const [conteggioConfigs, setConteggioConfigsRaw] = useState({});
+  const conteggioConfigsRef = useRef(conteggioConfigs);
   function setConteggioConfigs(valoreONuovoValore){
-    setConteggioConfigsRaw(prev=>{
-      const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(prev) : valoreONuovoValore;
-      if(nuovo!==prev) registraModificaLocale();
-      return nuovo;
-    });
+    const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(conteggioConfigsRef.current) : valoreONuovoValore;
+    if(nuovo===conteggioConfigsRef.current) return;
+    if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ conteggioConfigs:nuovo })) return;
+    conteggioConfigsRef.current = nuovo;
+    setConteggioConfigsRaw(nuovo);
+    registraModificaLocale();
   }
-  const conteggioConfigsRef = useRef({});
   const ultimaModificaLocaleRef = useRef(0); // quando e' stata fatta l'ultima modifica LOCALE (le impostazioni del server non la scavalcano) // sempre l'ultimo valore: serve alla sincronizzazione automatica (evita il valore "vecchio" della closure)
 
   // ── PERSISTENZA LOCALE AUTOMATICA per i dati che prima vivevano SOLO in
@@ -991,7 +1002,9 @@ export function useAppCore(session){
       return;
     }
     conteggioConfigsRef.current = conteggioConfigs;
-    saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs });
+    if(!applicandoSnapshotLocale.current) {
+      saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs });
+    }
   }, [rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs]);
 
   const haPeriodiReportDinamici = Object.values(conteggioConfigs||{}).some(cfg=>{
@@ -1363,31 +1376,60 @@ export function useAppCore(session){
 
         // Applico TUTTO insieme, in un solo giro di render: niente più
         // calendario che appare prima e modelli/colori che arrivano dopo.
-        const calendariUguali = cached && sameData(cached.calendars, calendars);
-        const eventiUguali = cached && sameData(cached.events, events);
-        const modelliUguali = cached && sameData(cached.modelli, modelliMappati);
+        const gruppiLocali = (gruppiDb||[]).map(mapGruppoDb);
+        const coloriLocali = (coloriDb||[]).map(c=>({hex:c.hex, label:c.label||null, sortOrder:c.sort_order||0}))
+          .sort((a,b)=>a.sortOrder!==b.sortOrder ? a.sortOrder-b.sortOrder : String(a.hex).localeCompare(String(b.hex)));
+        let autocompleteLocale = cached?.autocompleteValori || {titolo:[], nome_visualizzato:[], auto:[], luogo:[], collega:[]};
+        try {
+          const { data: acRows, error: acErr } = await supabase.from("autocomplete_valori")
+            .select("campo, valore").eq("user_id", userId).order("valore");
+          if(acErr) throw acErr;
+          autocompleteLocale = { titolo:[], nome_visualizzato:[], auto:[], luogo:[], collega:[] };
+          (acRows||[]).forEach(r=>{ if(autocompleteLocale[r.campo]) autocompleteLocale[r.campo].push(r.valore); });
+        } catch(acEx){ segnalaErrore(acEx, "Caricamento valori autocomplete"); }
+        const storeRemoto = {
+          ...storeRef.current,
+          calendars, events, theme, extraHols, reports:savedReports, reportSettings:savedReportSettings,
+          fasceAutomatiche:savedFasce, sundayColor:savedSundayColor, holidayColor:savedHolidayColor,
+          nationalHolsEnabled:savedNationalHolsEnabled, calEventRows:savedCalEventRows,
+          calRow1Field:savedCalRow1Field, calRow2Field:savedCalRow2Field,
+        };
+        if(!saveToLocalStorage(events, calendars, modelliMappati, calIdDaCache, {
+          theme, extraHols, reports:savedReports, reportSettings:savedReportSettings,
+          fasceAutomatiche:savedFasce, sundayColor:savedSundayColor, holidayColor:savedHolidayColor,
+          nationalHolsEnabled:savedNationalHolsEnabled, calEventRows:savedCalEventRows,
+          calRow1Field:savedCalRow1Field, calRow2Field:savedCalRow2Field,
+          rotazioni:rotazioniMappate, coloriExtra:coloriLocali, gruppi:gruppiLocali,
+          autocompleteValori:autocompleteLocale, indennita:savedIndennita, valoreTicket:savedValoreTicket,
+          conteggioConfigs:savedConteggioConfigs,
+        })){
+          scriviEsitoImport({ ok:false, titolo:"Importa da Supabase", messaggio:"Importazione annullata: i dati ricevuti non sono stati salvati sul dispositivo. Nessun dato remoto è stato applicato all'app." });
+          setLoading(false);
+          return;
+        }
 
-        if(!(calendariUguali && eventiUguali)){
-          setStore(s=>({ ...s, calendars, events, theme, extraHols, reports: savedReports, reportSettings: savedReportSettings, fasceAutomatiche: savedFasce, sundayColor: savedSundayColor, holidayColor: savedHolidayColor, nationalHolsEnabled: savedNationalHolsEnabled, calEventRows: savedCalEventRows, calRow1Field: savedCalRow1Field, calRow2Field: savedCalRow2Field }));
-        } else {
-          setStore(s=>({ ...s, theme, extraHols, reports: savedReports, reportSettings: savedReportSettings, fasceAutomatiche: savedFasce, sundayColor: savedSundayColor, holidayColor: savedHolidayColor, nationalHolsEnabled: savedNationalHolsEnabled, calEventRows: savedCalEventRows, calRow1Field: savedCalRow1Field, calRow2Field: savedCalRow2Field }));
-        }
+        applicandoSnapshotLocale.current = true;
+        setStore(storeRemoto);
         scriviEsitoImport({ ok:true, titolo:"Dati aggiornati da Supabase", messaggio:`Importati: ${nEventiNuovi} eventi, ${modelliMappati.length} modelli, ${calendars.length} calendari.` + (nEventiCache ? ` Prima sul telefono: ${nEventiCache} eventi.` : "") });
-        // Aggiorno anche la cache delle impostazioni visive, così il
-        // prossimo avvio dell'app parte già col colore giusto, senza flash.
         impostaSorgenteLog("remoto");
-        saveToLocalStorage(events, calendars, modelliMappati, calId, {
-          theme, extraHols, sundayColor: savedSundayColor, holidayColor: savedHolidayColor,
-          fasceAutomatiche: savedFasce, nationalHolsEnabled: savedNationalHolsEnabled,
-          calEventRows: savedCalEventRows, calRow1Field: savedCalRow1Field, calRow2Field: savedCalRow2Field,
-          reports: savedReports, reportSettings: savedReportSettings,
+        setModelli(modelliMappati);
+        setGruppi(gruppiLocali);
+        setColoriExtra(coloriLocali);
+        setRotazioni(rotazioniMappate);
+        setIndennita(savedIndennita);
+        setValoreTicket(savedValoreTicket);
+        setConteggioConfigs(savedConteggioConfigs);
+
+        setAutocompleteValori(autocompleteLocale);
+
+        setCalId(prevCalId => {
+          if(prevCalId && calendars.some(c=>c.id===prevCalId)) return prevCalId;
+          const daCache = calIdDaCache && calendars.some(c=>c.id===calIdDaCache) ? calIdDaCache : null;
+          return daCache || calendars[0]?.id || null;
         });
-        sincronizzaExtraHols(extraHols);
-        if(!modelliUguali){
-          setModelli(modelliMappati);
-        }
-        // MIGRAZIONE una tantum: scrive su Supabase il colore esplicito dei
-        // modelli che sul DB non avevano colore_custom (ex "automatici").
+        applicandoSnapshotLocale.current = false;
+        // Migrazione legacy: ogni scrittura e' accodata dopo il salvataggio
+        // completo del contenuto importato nella cache locale.
         try{
           const tsMig = new Date().toISOString();
           const righeSenzaColore = new Map((modelliDb||[]).filter(r=>!r.colore_custom).map(r=>[r.id,r]));
@@ -1404,36 +1446,8 @@ export function useAppCore(session){
             });
           }
         }catch(eMig){ segnalaErroreSoloLog(eMig?.message||String(eMig), "Migrazione colore esplicito modelli"); }
-        setGruppi((gruppiDb||[]).map(mapGruppoDb));
-        setColoriExtra((coloriDb||[]).map(c=>({hex:c.hex, label:c.label||null, sortOrder:c.sort_order||0}))
-          .sort((a,b)=>{
-            const sa=a.sortOrder, sb=b.sortOrder;
-            if(sa!==sb) return sa-sb;
-            return String(a.hex).localeCompare(String(b.hex));
-          }));
-        setRotazioni(rotazioniMappate);
-        setIndennita(savedIndennita);
-        setValoreTicket(savedValoreTicket);
-        setConteggioConfigs(savedConteggioConfigs);
-
-        // Autocomplete: tabella dedicata, non inclusa nella RPC get_user_data
-        // (aggiunta successivamente), quindi caricata con una query separata.
-        try {
-          const { data: acRows, error: acErr } = await supabase.from("autocomplete_valori")
-            .select("campo, valore").eq("user_id", userId).order("valore");
-          if(acErr) segnalaErrore(acErr, "Caricamento valori autocomplete");
-          const raggruppati = { titolo:[], nome_visualizzato:[], auto:[], luogo:[], collega:[] };
-          (acRows||[]).forEach(r=>{ if(raggruppati[r.campo]) raggruppati[r.campo].push(r.valore); });
-          setAutocompleteValori(raggruppati);
-        } catch(acEx){ segnalaErrore(acEx, "Caricamento valori autocomplete"); }
-
-        setCalId(prevCalId => {
-          if(prevCalId && calendars.some(c=>c.id===prevCalId)) return prevCalId;
-          const daCache = calIdDaCache && calendars.some(c=>c.id===calIdDaCache) ? calIdDaCache : null;
-          return daCache || calendars[0]?.id || null;
-        });
+        sincronizzaExtraHols(extraHols);
         impostaSorgenteLog("remoto");
-        saveToLocalStorage(events, calendars, modelliMappati, cached?.calId);
         isInitialized.current = true;
         setLoading(false);
         aggiornaCursoreSync(); // dopo Importa: dispositivo e Supabase sono allineati
@@ -4032,16 +4046,37 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
           autorizzaRicezioneSupabase();
           setDispositivoInModifica(false);
         }
+        const storeAggiornato = {
+          ...loc,
+          calendars,
+          events,
+          ...(extraHolsNuovi ? { extraHols:extraHolsNuovi } : {}),
+          ...(impostazioniNuove || {}),
+        };
+        if(!salvaSnapshotLocale({
+          store:storeAggiornato,
+          modelli:modelliNuovi,
+          rotazioni:rotNuove,
+          coloriExtra:coloriNuovi || coloriExtra,
+          gruppi:gruppiNuovi || gruppi,
+          autocompleteValori:autocompleteNuovi || autocompleteValori,
+          conteggioConfigs:configReportNuove || conteggioConfigs,
+        })){
+          return { tipo:"errore", msg:"❌ Sincronizzazione fermata: i dati ricevuti non sono stati salvati localmente; nessuna modifica è stata applicata all'app." };
+        }
         impostaSorgenteLog("remoto");
-        setStore(s=>({ ...s, calendars, events, ...(extraHolsNuovi ? { extraHols: extraHolsNuovi } : {}), ...(impostazioniNuove||{}) }));
-        if(extraHolsNuovi) saveExtraHolsLocale(extraHolsNuovi);
-        if(nMod>0 || elimMod.size>0) setModelli(modelliNuovi);
-        if(nRot>0 || elimRot.size>0) setRotazioni(rotNuove);
-        if(coloriNuovi) setColoriExtra(coloriNuovi);
-        if(gruppiNuovi) setGruppi(gruppiNuovi);
-        if(autocompleteNuovi) setAutocompleteValori(autocompleteNuovi);
-        if(configReportNuove){ conteggioConfigsRef.current = configReportNuove; setConteggioConfigsRaw(configReportNuove); }
-        saveToLocalStorage(events, calendars, modelliNuovi, calId, impostazioniNuove||{});
+        applicandoSnapshotLocale.current = true;
+        try {
+          setStore(storeAggiornato);
+          if(nMod>0 || elimMod.size>0) setModelli(modelliNuovi);
+          if(nRot>0 || elimRot.size>0) setRotazioni(rotNuove);
+          if(coloriNuovi) setColoriExtra(coloriNuovi);
+          if(gruppiNuovi) setGruppi(gruppiNuovi);
+          if(autocompleteNuovi) setAutocompleteValori(autocompleteNuovi);
+          if(configReportNuove) setConteggioConfigs(configReportNuove);
+        } finally {
+          applicandoSnapshotLocale.current = false;
+        }
         setTimeout(()=>impostaSorgenteLog("locale"), 1500);
       }
       try{ localStorage.setItem(CURSORE_SYNC_KEY, ch.server_now); }catch(e){}
@@ -4404,10 +4439,12 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     try{
       localStorage.setItem(chiaveBackupConfigLocale, JSON.stringify(configLocale));
     }catch(e){
+      registraErrorePersistenzaLocale(chiaveBackupConfigLocale, e);
       segnalaErroreSoloLog(e?.message||String(e), "Salvataggio locale impostazioni backup");
       avvisoBreve("❌ Impostazioni backup non salvate sul dispositivo");
       return;
     }
+    confermaPersistenzaLocale(chiaveBackupConfigLocale);
     setBackupConfig(configLocale);
     try{
       const { data, error } = await supabase.rpc("backup_config_salva", { p_frequenza:frequenza, p_max:max });

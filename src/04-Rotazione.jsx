@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
 import { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
@@ -612,10 +613,13 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     // questo il bug che causava il ritorno dei festivi/colori di default
     // al primo render, ad ogni piccola modifica successiva al calendario.
     let precedente = {};
-    try {
-      const raw = localStorage.getItem(LS_CACHE_KEY);
-      if (raw) precedente = JSON.parse(raw) || {};
-    } catch { /* cache corrotta o assente: si riparte da vuoto */ }
+    const raw = localStorage.getItem(LS_CACHE_KEY);
+    if (raw) {
+      precedente = JSON.parse(raw);
+      if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) {
+        throw new Error("Cache locale esistente non valida: scrittura annullata per proteggere i dati.");
+      }
+    }
     // Rete di sicurezza: un valore NON passato (undefined) non deve mai cancellare
     // quello già in cache (prima, un "modelli" undefined azzerava tutti i modelli
     // salvati sul dispositivo: al riavvio senza rete sparivano).
@@ -631,8 +635,10 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     // si registra solo ciò che è davvero cambiato rispetto alla cache precedente.
     registraDifferenzeLocali(precedente, { events: payload.events, calendars: payload.calendars, modelli: payload.modelli });
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
+    confermaPersistenzaLocale(LS_CACHE_KEY);
     return true;
   } catch (e) {
+    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
     console.warn("saveToLocalStorage fallito:", e);
     return false;
   }
@@ -642,8 +648,11 @@ export function loadFromLocalStorage() {
   try {
     const raw = localStorage.getItem(LS_CACHE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
+    const dati = JSON.parse(raw);
+    if (!dati || typeof dati !== "object" || Array.isArray(dati)) throw new Error("Cache locale non valida.");
+    return dati;
+  } catch (e) {
+    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
     return null;
   }
 }
@@ -656,12 +665,16 @@ export function loadFromLocalStorage() {
 // invece di sovrascriversi, e nulla va perso se si e' senza connessione.
 const LS_EXTRAHOLS_OPS = "turnipm_extrahols_ops_v1";
 export function leggiOpExtraHols() {
-  try { const v = JSON.parse(localStorage.getItem(LS_EXTRAHOLS_OPS) || "[]"); return Array.isArray(v) ? v : []; }
-  catch { return []; }
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_EXTRAHOLS_OPS) || "[]");
+    if (!Array.isArray(v)) throw new Error("Coda giorni importanti non valida.");
+    return v;
+  }
+  catch (e) { registraErrorePersistenzaLocale(LS_EXTRAHOLS_OPS, e); return []; }
 }
 export function scriviOpExtraHols(ops) {
-  try { localStorage.setItem(LS_EXTRAHOLS_OPS, JSON.stringify(ops || [])); return true; }
-  catch (e) { console.warn("scriviOpExtraHols fallito:", e); return false; }
+  try { localStorage.setItem(LS_EXTRAHOLS_OPS, JSON.stringify(ops || [])); confermaPersistenzaLocale(LS_EXTRAHOLS_OPS); return true; }
+  catch (e) { registraErrorePersistenzaLocale(LS_EXTRAHOLS_OPS, e); console.warn("scriviOpExtraHols fallito:", e); return false; }
 }
 export function chiaveVoceExtraHols(h) {
   if (!h) return "";
@@ -690,10 +703,15 @@ export function diffExtraHolsInOps(vecchia, nuova) {
 export function saveExtraHolsLocale(extraHols) {
   try {
     let precedente = {};
-    try { const raw = localStorage.getItem(LS_CACHE_KEY); if (raw) precedente = JSON.parse(raw) || {}; } catch { /* cache corrotta */ }
+    const raw = localStorage.getItem(LS_CACHE_KEY);
+    if (raw) {
+      precedente = JSON.parse(raw);
+      if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) throw new Error("Cache locale non valida.");
+    }
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify({ ...precedente, extraHols, _savedAt: Date.now() }));
+    confermaPersistenzaLocale(LS_CACHE_KEY);
     return true;
-  } catch (e) { console.warn("saveExtraHolsLocale fallito:", e); return false; }
+  } catch (e) { registraErrorePersistenzaLocale(LS_CACHE_KEY, e); console.warn("saveExtraHolsLocale fallito:", e); return false; }
 }
 // EXTRAHOLS_OPS>>
 
@@ -708,10 +726,11 @@ export function saveExtraHolsLocale(extraHols) {
 export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs, reports }) {
   try {
     let precedente = {};
-    try {
-      const raw = localStorage.getItem(LS_CACHE_KEY);
-      if (raw) precedente = JSON.parse(raw) || {};
-    } catch { /* cache corrotta o assente: si riparte da vuoto */ }
+    const raw = localStorage.getItem(LS_CACHE_KEY);
+    if (raw) {
+      precedente = JSON.parse(raw);
+      if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) throw new Error("Cache locale non valida.");
+    }
     const payload = {
       ...precedente,
       ...(rotazioni !== undefined ? { rotazioni } : {}),
@@ -725,8 +744,10 @@ export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocom
       _savedAt: Date.now(),
     };
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
+    confermaPersistenzaLocale(LS_CACHE_KEY);
     return true;
   } catch (e) {
+    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
     console.warn("saveDatiSessioneLocale fallito:", e);
     return false;
   }
@@ -987,8 +1008,10 @@ function scriviLogErrori(voce) {
       if (tagliato.length > MAX_VOCI_LOG) tagliato = tagliato.slice(-MAX_VOCI_LOG);
     }
     localStorage.setItem(LS_LOG_ERRORI_KEY, JSON.stringify(tagliato));
+    confermaPersistenzaLocale(LS_LOG_ERRORI_KEY);
     notificaLogSync();
   } catch (e) {
+    registraErrorePersistenzaLocale(LS_LOG_ERRORI_KEY, e);
     console.warn("scriviLogErrori fallito:", e);
   }
 }
@@ -997,7 +1020,8 @@ export function leggiLogErrori() {
   try {
     const raw = localStorage.getItem(LS_LOG_ERRORI_KEY);
     return raw ? JSON.parse(raw) : [];
-  } catch {
+  } catch (e) {
+    registraErrorePersistenzaLocale(LS_LOG_ERRORI_KEY, e);
     return [];
   }
 }
@@ -1152,8 +1176,9 @@ function sporca(v) { v._dirty = true; v._rev = (v._rev || 0) + 1; }
 function salvaLogCompleto(log) {
   try {
     localStorage.setItem(LS_LOG_ERRORI_KEY, JSON.stringify(log));
+    confermaPersistenzaLocale(LS_LOG_ERRORI_KEY);
     notificaLogSync();
-  } catch (e) { console.warn("salvaLogCompleto fallito:", e); }
+  } catch (e) { registraErrorePersistenzaLocale(LS_LOG_ERRORI_KEY, e); console.warn("salvaLogCompleto fallito:", e); }
 }
 
 // Righe già confermate da Supabase (serve quando il salvataggio remoto avviene
@@ -1803,8 +1828,12 @@ export function normalizzaRigheImportGrezzo(parsed, year, month) {
 export function leggiCodaSync() {
   try {
     const raw = localStorage.getItem(LS_CODA_SYNC_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
+    if (!raw) return [];
+    const coda = JSON.parse(raw);
+    if (!Array.isArray(coda)) throw new Error("Coda di sincronizzazione locale non valida.");
+    return coda;
+  } catch (e) {
+    registraErrorePersistenzaLocale(LS_CODA_SYNC_KEY, e);
     return [];
   }
 }
@@ -1812,8 +1841,10 @@ export function leggiCodaSync() {
 export function scriviCodaSync(coda) {
   try {
     localStorage.setItem(LS_CODA_SYNC_KEY, JSON.stringify(coda || []));
+    confermaPersistenzaLocale(LS_CODA_SYNC_KEY);
     return true;
   } catch (e) {
+    registraErrorePersistenzaLocale(LS_CODA_SYNC_KEY, e);
     console.warn("scriviCodaSync fallito:", e);
     return false;
   }

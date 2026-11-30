@@ -14,6 +14,7 @@ import {
 } from "./04-Rotazione";
 import { infoGriglia } from "./25-calcoli-rotazione";
 import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
+import { registraListenerPersistenzaLocale } from "./45-persistenza-locale.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ErrorBoundary — rete di sicurezza per QUALSIASI crash React che
@@ -138,6 +139,8 @@ function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate, onVaiOggi }
 
 function AppInterno({ session }){
   const C = useAppCore(session);
+  const [errorePersistenzaLocale, setErrorePersistenzaLocale] = useState(null);
+  useEffect(() => registraListenerPersistenzaLocale(setErrorePersistenzaLocale), []);
   const { calView, reportView, goPrevMonth, goNextMonth } = VistaCalendario({ C });
   const { modelliView, settingsView, dayModal, dbModal, salvaDisposizionePopup } = VistaModelli({ C });
   const [confermaCancellaEventiMese, setConfermaCancellaEventiMese] = useState(false);
@@ -269,6 +272,27 @@ function AppInterno({ session }){
             setCodaErrori([]);
           }}/>;
       })()}
+      {errorePersistenzaLocale && (
+        <div role="alertdialog" aria-modal="true" aria-labelledby="titolo-errore-persistenza"
+          style={{position:"fixed",inset:0,zIndex:100001,background:"rgba(80,0,0,0.82)",
+            display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div style={{background:"#fff1f2",border:"3px solid #b91c1c",borderRadius:14,padding:20,
+            maxWidth:390,width:"100%",boxShadow:"0 12px 50px rgba(0,0,0,0.5)",color:"#450a0a"}}>
+            <div id="titolo-errore-persistenza" style={{fontSize:17,fontWeight:950,color:"#b91c1c",marginBottom:10}}>
+              🛑 ERRORE CRITICO: SALVATAGGIO LOCALE
+            </div>
+            <div style={{fontSize:14,fontWeight:800,lineHeight:1.45,marginBottom:10}}>
+              La modifica locale non è verificata. Tutte le scritture verso Supabase sono bloccate.
+            </div>
+            <div style={{fontSize:12,lineHeight:1.5,overflowWrap:"anywhere"}}>
+              {errorePersistenzaLocale.chiave}: {errorePersistenzaLocale.messaggio}
+            </div>
+            <div style={{fontSize:12,fontWeight:700,marginTop:12}}>
+              Non chiudere l’app finché il salvataggio locale non riesce di nuovo.
+            </div>
+          </div>
+        </div>
+      )}
       <style>{`
         @keyframes calSlideOutLeft { from { transform:translateX(0); opacity:1; } to { transform:translateX(-100%); opacity:0; } }
         @keyframes calSlideOutRight { from { transform:translateX(0); opacity:1; } to { transform:translateX(100%); opacity:0; } }

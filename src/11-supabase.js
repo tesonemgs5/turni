@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_CONFIGURATO } from './42-regola-supabase.js'
 import { intestazioneDispositivo } from './44-id-dispositivo.js'
+import { creaGatewayPersistenzaLocale } from './45-persistenza-locale.js'
 
 const env = (typeof import.meta !== 'undefined' && import.meta.env) || {}
 const supabaseUrl = env.VITE_SUPABASE_URL
@@ -35,7 +36,7 @@ function creaClientSpento() {
   }
 }
 
-export const supabase = SUPABASE_CONFIGURATO
+const clientSupabase = SUPABASE_CONFIGURATO
   ? createClient(supabaseUrl, supabaseKey, {
     // ID di questo dispositivo: il server lo registra su ogni riga che scriviamo (vedi dispositivo-id.sql).
     // Si usa X-Client-Info, intestazione gia' ammessa dal server, per non rischiare blocchi CORS.
@@ -51,3 +52,9 @@ export const supabase = SUPABASE_CONFIGURATO
     },
   })
   : creaClientSpento()
+
+// Le query dati passano sempre dal livello locale; auth resta l'unico accesso
+// diretto ammesso e non viene coinvolto dal controllo di persistenza.
+export const supabase = SUPABASE_CONFIGURATO
+  ? creaGatewayPersistenzaLocale(clientSupabase)
+  : clientSupabase
