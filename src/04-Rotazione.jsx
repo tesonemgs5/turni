@@ -631,9 +631,10 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     // si registra solo ciò che è davvero cambiato rispetto alla cache precedente.
     registraDifferenzeLocali(precedente, { events: payload.events, calendars: payload.calendars, modelli: payload.modelli });
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
+    return true;
   } catch (e) {
-    // Storage pieno o non disponibile: non blocchiamo l'app per questo.
     console.warn("saveToLocalStorage fallito:", e);
+    return false;
   }
 }
 
@@ -659,7 +660,8 @@ export function leggiOpExtraHols() {
   catch { return []; }
 }
 export function scriviOpExtraHols(ops) {
-  try { localStorage.setItem(LS_EXTRAHOLS_OPS, JSON.stringify(ops || [])); } catch { /* storage pieno: non blocca */ }
+  try { localStorage.setItem(LS_EXTRAHOLS_OPS, JSON.stringify(ops || [])); return true; }
+  catch (e) { console.warn("scriviOpExtraHols fallito:", e); return false; }
 }
 export function chiaveVoceExtraHols(h) {
   if (!h) return "";
@@ -690,7 +692,8 @@ export function saveExtraHolsLocale(extraHols) {
     let precedente = {};
     try { const raw = localStorage.getItem(LS_CACHE_KEY); if (raw) precedente = JSON.parse(raw) || {}; } catch { /* cache corrotta */ }
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify({ ...precedente, extraHols, _savedAt: Date.now() }));
-  } catch (e) { console.warn("saveExtraHolsLocale fallito:", e); }
+    return true;
+  } catch (e) { console.warn("saveExtraHolsLocale fallito:", e); return false; }
 }
 // EXTRAHOLS_OPS>>
 
@@ -722,8 +725,10 @@ export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocom
       _savedAt: Date.now(),
     };
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
+    return true;
   } catch (e) {
     console.warn("saveDatiSessioneLocale fallito:", e);
+    return false;
   }
 }
 
@@ -757,7 +762,7 @@ const CHIAVI_NON_TRASFERIBILI = new Set([
   "turnipm_id_dispositivo", "turnipm_dispositivo_in_modifica_v1", "turnipm_device_revision_v1",
   "turnipm_sync_cursore", "turnipm_base_conteggio_configs_v1", "turnipm_coda_sync_v1",
   "turnipm_extrahols_ops_v1", "turnipm_pull_da_supabase", "turnipm_gruppi_caricati_v1",
-  "turnipm_sync_conflitto_locale_v1",
+  "turnipm_sync_conflitto_locale_v1", "turnipm_sheets_config_v1",
 ]);
 
 export const CATEGORIE_BACKUP_LOCALE = [
@@ -1068,7 +1073,7 @@ export function segnalaErroreSoloLog(error, contesto) {
 // ─────────────────────────────────────────────────────────────────────
 export const CONTESTO_CONTROLLO_SUPABASE = "Controllo Supabase";
 export const TABELLE_SUPABASE_ATTESE = [
-  "calendars","events","modelli","rotazioni","user_settings","backups","usage_stats",
+  "calendars","events","modelli","rotazioni","user_settings","backups",
   "autocomplete_valori","disposizione_auto","log_attivita","modelli_sortorder_backup",
   "impostazioni_backup","colori","gruppi_modelli",
 ];
@@ -1807,8 +1812,10 @@ export function leggiCodaSync() {
 export function scriviCodaSync(coda) {
   try {
     localStorage.setItem(LS_CODA_SYNC_KEY, JSON.stringify(coda || []));
+    return true;
   } catch (e) {
     console.warn("scriviCodaSync fallito:", e);
+    return false;
   }
 }
 

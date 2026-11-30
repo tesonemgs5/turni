@@ -4,30 +4,47 @@ import { supabase } from "./11-supabase";
 // Blocco nelle Impostazioni → Backup automatici: scelta di frequenza e numero delle copie PER MODELLO,
 // data dell'ultimo backup riuscito (completo e per modello) e avviso se un backup non parte.
 const fmt = (x) => { try { return new Date(x).toLocaleString("it-IT", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" }); } catch(e){ return "?"; } };
+const chiaveConfigLocale = userId => `turnipm_backup_modelli_config_v1_${userId||"locale"}`;
+const leggiConfigLocale = userId => {
+  try {
+    const config = JSON.parse(localStorage.getItem(chiaveConfigLocale(userId))||"null");
+    if (config && typeof config.frequenza==="string" && Number.isFinite(Number(config.max))) {
+      return { frequenza:config.frequenza, max:Number(config.max) };
+    }
+  } catch (e) {}
+  return { frequenza:"settimanale", max:4 };
+};
 
 export function BackupModelliConfigEStato({ T, userId }) {
-  const [cfg, setCfg] = useState({ frequenza: "settimanale", max: 4 });
+  const [cfg, setCfg] = useState(() => leggiConfigLocale(userId));
   const [stato, setStato] = useState(null);
   const [msg, setMsg] = useState("");
 
   async function carica() {
+    setCfg(leggiConfigLocale(userId));
     try {
-      const [c, s] = await Promise.all([supabase.rpc("backup_modelli_config_leggi"), supabase.rpc("backup_stato")]);
-      if (!c.error && c.data) setCfg({ frequenza: c.data.frequenza, max: c.data.max });
-      if (!s.error && s.data) setStato(s.data);
-    } catch (e) {}
+      const { data, error } = await supabase.rpc("backup_stato");
+      if (error) throw error;
+      if (data) setStato(data);
+    } catch (e) { setMsg("⚠️ Stato backup non disponibile: " + (e?.message || e)); }
   }
   useEffect(() => { if (userId) carica(); }, [userId]);
 
   async function salva(frequenza, max) {
-    const prima = cfg;
-    setCfg({ frequenza, max }); setMsg("");
+    const nuova = { frequenza, max };
+    try {
+      localStorage.setItem(chiaveConfigLocale(userId), JSON.stringify(nuova));
+    } catch (e) {
+      setMsg("❌ Impostazione non salvata sul dispositivo: " + (e?.message || e));
+      return;
+    }
+    setCfg(nuova); setMsg("");
     try {
       const { error } = await supabase.rpc("backup_modelli_config_salva", { p_frequenza: frequenza, p_max: max });
       if (error) throw error;
       setMsg("✅ Salvato");
       carica();
-    } catch (e) { setCfg(prima); setMsg("❌ Non salvato: " + (e?.message || e)); }
+    } catch (e) { setMsg("⚠️ Salvato sul dispositivo, ma pianificazione backup remoto non aggiornata: " + (e?.message || e)); }
   }
 
   const sel = { background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 8px", fontSize: 12, fontWeight: 700 };
