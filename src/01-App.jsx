@@ -111,10 +111,12 @@ function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate, onVaiOggi }
               alignItems: "center", justifyContent: "center", gap: 1, fontFamily: "system-ui,sans-serif",
             }}>
             <span aria-hidden="true" style={{
-              fontSize: 16, lineHeight: 1, color: isActive ? accent : T.sub,
+              fontSize: item.id==="cal" ? 24 : 16, lineHeight: 1, color: isActive ? accent : T.sub,
               fontWeight: item.id==="cal" ? 800 : undefined,
             }}>{item.id==="cal" ? oggi.getDate() : item.icon}</span>
-            <span style={{ fontSize: 9, lineHeight: 1, fontWeight: 700, color: isActive ? accent : T.sub }}>{item.label}</span>
+            {item.id!=="cal"&&(
+              <span style={{ fontSize: 9, lineHeight: 1, fontWeight: 700, color: isActive ? accent : T.sub }}>{item.label}</span>
+            )}
           </button>
         );
       })}
