@@ -14,7 +14,7 @@ import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaPianoIncentivanteRiposi } from "./43-collegamenti-pi";
-import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri } from "./44-id-dispositivo";
+import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri, haPassaggioRuoloConfermato } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
   FASCE_AUTOMATICHE_DEFAULT, FESTIVITA_DEFAULT_ATTIVE, MONTHS, NOMI_GIORNI_IT, PALETTE, COLORE_H24,
@@ -4130,18 +4130,18 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       const statoLocalePrimaSync = leggiStatoModificaDispositivo();
       const statoServer = await leggiStatoDispositivoRemoto();
       if(statoServer) salvaRevisioneDispositivo(statoServer.revisione);
-      if(statoServer?.device_id === mioId){
-        if(!statoLocalePrimaSync){
-          marcaDispositivoInModifica(statoServer.modificato_il || new Date().toISOString(), null, statoServer.revisione);
-        }
+      const passaggioConfermato = haPassaggioRuoloConfermato(statoLocalePrimaSync, statoServer, mioId);
+      if(statoLocalePrimaSync && !passaggioConfermato){
         setDispositivoInModifica(true);
-        return { tipo:"protetta", msg:"🔒 Questo dispositivo è l'ultimo che ha modificato i dati: ricezione da Supabase sospesa. I backup in uscita restano attivi." };
+        return { tipo:"protetta", msg:"🔒 Questo dispositivo resta in sola scrittura verso Supabase. La ricezione è sospesa finché un altro dispositivo non registra una revisione successiva." };
       }
-      if(statoLocalePrimaSync && statoServer){
+      if(statoLocalePrimaSync && passaggioConfermato){
         autorizzaRicezioneSupabase();
         setDispositivoInModifica(false);
-      } else if(statoLocalePrimaSync && !statoServer){
-        return { tipo:"protetta", msg:"🔒 Stato dispositivo non ancora registrato su Supabase. Per sicurezza non applico aggiornamenti in ingresso." };
+      } else if(statoServer?.device_id === mioId){
+        marcaDispositivoInModifica(statoServer.modificato_il || new Date().toISOString(), null, statoServer.revisione);
+        setDispositivoInModifica(true);
+        return { tipo:"protetta", msg:"🔒 Questo dispositivo è l'ultimo che ha modificato i dati: ricezione da Supabase sospesa. I backup in uscita restano attivi." };
       }
       let cursore=null; try{ cursore=localStorage.getItem(CURSORE_SYNC_KEY); }catch(e){}
       const loc = storeRef.current || store;
@@ -4171,7 +4171,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       if(!chGrezzo?.server_now) throw new Error("Risposta del server non valida");
       // Le righe scritte da questo dispositivo sono già in locale; le altre si applicano solo
       // quando il registro condiviso conferma che questo dispositivo non è l'editor attivo.
-      const ch = opz.auto ? filtraModificheAltriDispositivi(chGrezzo, mioId) : chGrezzo;
+      const ch = filtraModificheAltriDispositivi(chGrezzo, mioId);
       let elim = ch.eliminati||[];
       if(vecchio){
         const srv = t=>new Set((chGrezzo[t]||[]).map(r=>String(r.id))); // elenco COMPLETO del server, non filtrato
@@ -4335,9 +4335,9 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
           ({ data:rigaSett, error:errSett } = await leggiImpostazioni("extra_hols,sunday_color,holiday_color,report_settings,fasce_automatiche,national_hols_enabled,conteggio_configs,reports"));
         }
         if(errSett) throw errSett;
-        // Automatica: se l'ultima scrittura delle impostazioni e' di questo dispositivo non c'e' niente da prendere;
-        // se hai modificato qualcosa mentre la sincronizzazione leggeva, non si scavalca la tua modifica.
-        const scrittaDaMe = !!opz.auto && impostazioniScrittaDaMe(rigaSett, mioId);
+        // Supabase e' un backup: le impostazioni che questo dispositivo ha scritto non si rileggono mai qui.
+        // Vale anche per "Sincronizza ora", non solo per l'automatica.
+        const scrittaDaMe = impostazioniScrittaDaMe(rigaSett, mioId);
         const modificatoDuranteSync = ultimaModificaLocaleRef.current > inizioSync;
         if(rigaSett && !scrittaDaMe && !modificatoDuranteSync){
           const dalServer = applicaOpExtraHols(rigaSett.extra_hols||[], leggiOpExtraHols());

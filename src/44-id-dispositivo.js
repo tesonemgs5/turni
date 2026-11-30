@@ -77,6 +77,16 @@ export function autorizzaRicezioneSupabase() {
   }
 }
 
+export function haPassaggioRuoloConfermato(statoLocale, statoServer, mioId) {
+  if (!statoLocale || !statoServer || !mioId || statoServer.device_id === mioId) return false;
+  const base = statoLocale.revisioneBase;
+  const revisione = statoServer.revisione;
+  if (base === null || base === undefined || revisione === null || revisione === undefined) return false;
+  const baseNum = Number(base);
+  const revisioneNum = Number(revisione);
+  return Number.isFinite(baseNum) && Number.isFinite(revisioneNum) && revisioneNum > baseNum;
+}
+
 // Tabelle di get_changes che portano righe con "modificato_da".
 const TABELLE_RIGHE = ["events", "modelli", "calendars", "rotazioni", "colori", "gruppi", "autocomplete_valori"];
 
@@ -89,9 +99,9 @@ export function righeModificateDaAltri(ch, mioId) {
   );
 }
 
-// Sincronizzazione AUTOMATICA: toglie dalle novita' del server le righe scritte da QUESTO dispositivo
-// (sono gia' qui, il server ha solo il loro eco). Le righe di altri dispositivi, e quelle senza origine
-// nota (colonna assente / righe vecchie), restano. Le eliminazioni non hanno origine e restano.
+// In qualunque sincronizzazione, toglie le righe gia' scritte da QUESTO dispositivo:
+// Supabase ne conserva il backup, ma non deve rimandarne l'eco allo stesso dispositivo.
+// Le righe di altri dispositivi e quelle senza origine nota restano; le eliminazioni non hanno origine.
 export function filtraModificheAltriDispositivi(ch, mioId) {
   if (!ch || !mioId) return ch;
   const out = { ...ch };

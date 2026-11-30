@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri } from "../src/44-id-dispositivo.js";
+import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri, haPassaggioRuoloConfermato } from "../src/44-id-dispositivo.js";
 
 test("l'ID dispositivo ha il formato D-XXXXXX ed e' stabile", () => {
   const a = idDispositivo();
@@ -23,7 +23,7 @@ const ch = () => ({
   eliminati: [{ tabella: "events", id: "x" }],
 });
 
-test("sincronizzazione automatica: si tolgono solo le righe scritte da questo dispositivo", () => {
+test("sincronizzazione: si tolgono le righe gia' scritte da questo dispositivo", () => {
   const r = filtraModificheAltriDispositivi(ch(), "D-AAAAAA");
   assert.deepEqual(r.events.map((x) => x.id), ["e2", "e3"]); // altro dispositivo e origine ignota restano
   assert.deepEqual(r.modelli, []);
@@ -56,6 +56,15 @@ test("il ruolo in modifica resta persistito finché non viene autorizzata la ric
     if (precedente === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = precedente;
   }
+});
+
+test("il ruolo locale resta protetto finché un altro dispositivo non registra una revisione successiva", () => {
+  const locale = { id:"D-AAAAAA", revisioneBase:7 };
+  assert.equal(haPassaggioRuoloConfermato(locale, { device_id:"D-AAAAAA", revisione:8 }, "D-AAAAAA"), false);
+  assert.equal(haPassaggioRuoloConfermato(locale, { device_id:"D-BBBBBB", revisione:7 }, "D-AAAAAA"), false);
+  assert.equal(haPassaggioRuoloConfermato(locale, { device_id:"D-BBBBBB", revisione:8 }, "D-AAAAAA"), true);
+  assert.equal(haPassaggioRuoloConfermato({ ...locale, revisioneBase:null }, { device_id:"D-BBBBBB", revisione:8 }, "D-AAAAAA"), false);
+  assert.equal(haPassaggioRuoloConfermato(locale, null, "D-AAAAAA"), false);
 });
 
 test("il rilevamento dei conflitti considera solo modifiche remote con autore noto", () => {
