@@ -1,5 +1,5 @@
 import { EsitoImportSupabase } from "./22-backup-stato";
-import { useState, useRef, useMemo, Fragment, Component } from "react";
+import { useState, useRef, useMemo, useEffect, Fragment, Component } from "react";
 import { useAppCore } from "./06-Logica";
 import VistaCalendario from "./03-Calendario";
 import VistaModelli from "./02-Modelli";
@@ -72,9 +72,19 @@ class ErrorBoundary extends Component {
 // screen/setScreen/T/accent da App e si ridisegna da sola quando
 // cambiano — niente più window.__navGo né getElementById.
 // ═══════════════════════════════════════════════════════════════
-function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate }) {
+function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate, onVaiOggi }) {
+  const [oggi, setOggi] = useState(()=>new Date());
+  useEffect(()=>{
+    const aggiornaOggi = ()=>setOggi(new Date());
+    const timer = window.setInterval(aggiornaOggi, 60_000);
+    window.addEventListener("focus", aggiornaOggi);
+    return ()=>{
+      window.clearInterval(timer);
+      window.removeEventListener("focus", aggiornaOggi);
+    };
+  }, []);
   const NAV_ITEMS = [
-    { id: "cal", icon: "▦", label: "Calendario" },
+    { id: "cal", label: "Calendario" },
     { id: "report", icon: "📊", label: "Report" },
     { id: "modelli", icon: "📋", label: "Modelli" },
     { id: "settings", icon: "⚙", label: "Impostazioni" },
@@ -88,14 +98,22 @@ function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate }) {
       {NAV_ITEMS.map(item => {
         const isActive = screen === item.id;
         return (
-          <button key={item.id} onClick={() => { onBeforeNavigate?.(); setScreen(item.id); }}
-            aria-label={item.label} aria-current={isActive ? "page" : undefined}
+          <button key={item.id} onClick={() => {
+            onBeforeNavigate?.();
+            if(item.id==="cal") onVaiOggi?.();
+            setScreen(item.id);
+          }}
+            aria-label={item.id==="cal" ? `Calendario — vai a oggi, ${oggi.toLocaleDateString("it-IT")}` : item.label}
+            aria-current={isActive ? "page" : undefined}
             style={{
               flex: 1, background: "none", border: "none", padding: "2px 0",
               cursor: "pointer", display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 1, fontFamily: "system-ui,sans-serif",
             }}>
-            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1, color: isActive ? accent : T.sub }}>{item.icon}</span>
+            <span aria-hidden="true" style={{
+              fontSize: 16, lineHeight: 1, color: isActive ? accent : T.sub,
+              fontWeight: item.id==="cal" ? 800 : undefined,
+            }}>{item.id==="cal" ? oggi.getDate() : item.icon}</span>
             <span style={{ fontSize: 9, lineHeight: 1, fontWeight: 700, color: isActive ? accent : T.sub }}>{item.label}</span>
           </button>
         );
@@ -301,6 +319,11 @@ function AppInterno({ session }){
         {screen==="settings" && settingsView}
       </div>
       <BottomNav screen={screen} setScreen={setScreen} T={T} accent={accent}
+        onVaiOggi={()=>{
+          const oggi = new Date();
+          C.setYear(oggi.getFullYear());
+          C.setMonth(oggi.getMonth());
+        }}
         onBeforeNavigate={()=>{
           // I 4 tasti della barra di navigazione hanno sempre la precedenza:
           // qualsiasi popup/finestra/modale aperto nell'app va chiuso prima

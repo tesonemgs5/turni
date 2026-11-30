@@ -21,6 +21,13 @@ test("migra le preferenze precedenti distinguendo il mese corrente da quello man
   assert.equal(statoInizialeMeseReport("2026-9", null, oggi).segueCorrente, false);
 });
 
+test("una preferenza di aggiornamento automatico riparte dal mese e anno correnti", () => {
+  assert.deepEqual(statoInizialeMeseReport("2025-12", "1", new Date(2026, 0, 3)), {
+    mese:{anno:2026,mese:1},
+    segueCorrente:true,
+  });
+});
+
 test("un mese salvato non valido usa il mese corrente", () => {
   assert.deepEqual(statoInizialeMeseReport("2026-13", null, new Date(2026, 9, 21)), {
     mese:{anno:2026,mese:10},
