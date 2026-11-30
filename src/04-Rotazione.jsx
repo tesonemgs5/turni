@@ -697,14 +697,12 @@ export function saveExtraHolsLocale(extraHols) {
 // Salva nella STESSA cache (turnipm_cache_v1, merge come saveToLocalStorage)
 // i dati che prima esistevano SOLO in RAM perché arrivavano unicamente da
 // Supabase ad ogni avvio: rotazioni, colori extra, autocomplete, indennità,
-// valore ticket, configurazioni conteggio. Senza questo, un riavvio
+// valore ticket, configurazioni conteggio ed elenco dei report. Senza questo, un riavvio
 // dell'app senza connessione li faceva ripartire vuoti anche se l'utente
-// li aveva già impostati — l'app doveva restare 100% funzionante offline
-// dopo il primo render, e questi 6 campi erano il buco che lo impediva.
-// Va chiamata da un useEffect che osserva questi stati (vedi 06-Logica.jsx),
-// così ogni punto che li modifica è coperto automaticamente, senza dover
-// aggiungere una chiamata manuale ad ogni singolo setRotazioni/setColoriExtra/ecc.
-export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs }) {
+// li aveva già impostati — l'app deve restare funzionante offline dopo il primo render.
+// Per i dati gestiti da stato, la chiama l'useEffect in 06-Logica.jsx; saveSettings
+// la usa direttamente per report e configurazioni, prima dell'invio remoto.
+export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs, reports }) {
   try {
     let precedente = {};
     try {
@@ -720,6 +718,7 @@ export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocom
       ...(indennita !== undefined ? { indennita } : {}),
       ...(valoreTicket !== undefined ? { valoreTicket } : {}),
       ...(conteggioConfigs !== undefined ? { conteggioConfigs } : {}),
+      ...(reports !== undefined ? { reports } : {}),
       _savedAt: Date.now(),
     };
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));

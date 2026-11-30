@@ -3612,8 +3612,12 @@ function _leggiPreferiti(){ try{ const l=JSON.parse(localStorage.getItem("period
 function _salvaPreferiti(l){ try{ localStorage.setItem("periodiPreferiti", JSON.stringify(l)); }catch(e){} }
 function _etichettaPeriodo(iv){
   if(!iv) return "";
-  if(iv.tipo==="mese") return _MESI_IT[iv.mese-1]+" "+iv.anno;
-  if(iv.tipo==="anno") return String(iv.anno);
+  if(iv.tipo==="mese"){
+    const mese = iv.meseCorrente ? new Date().getMonth()+1 : iv.mese;
+    const anno = iv.annoCorrente ? new Date().getFullYear() : iv.anno;
+    return _MESI_IT[mese-1]+" "+anno;
+  }
+  if(iv.tipo==="anno") return String(iv.annoCorrente ? new Date().getFullYear() : iv.anno);
   return _fmtD(iv.from)+" – "+(iv.toOggi?"oggi":_fmtD(iv.to));
 }
 export function PeriodoReportButton({T, accent, intervallo, labelGlobale, onChange}){
@@ -3622,6 +3626,8 @@ export function PeriodoReportButton({T, accent, intervallo, labelGlobale, onChan
   const [tipo, setTipo] = useState("date");
   const [mese, setMese] = useState(adesso.getMonth()+1);
   const [anno, setAnno] = useState(adesso.getFullYear());
+  const [meseCorrente, setMeseCorrente] = useState(false);
+  const [annoCorrente, setAnnoCorrente] = useState(false);
   const [da, setDa] = useState("");
   const [a, setA] = useState("");
   const [toOggi, setToOggi] = useState(false);
@@ -3630,15 +3636,28 @@ export function PeriodoReportButton({T, accent, intervallo, labelGlobale, onChan
   const attivo = !!(intervallo && intervallo.from && intervallo.to);
   const oggi = _oggiKey();
   const ivCorrente = ()=>{
-    if(tipo==="mese") return {tipo, mese, anno, from:`${anno}-${_p2(mese)}-01`, to:`${anno}-${_p2(mese)}-${_p2(new Date(anno,mese,0).getDate())}`};
-    if(tipo==="anno") return {tipo, anno, from:`${anno}-01-01`, to:`${anno}-12-31`};
+    const adesso = new Date();
+    if(tipo==="mese"){
+      const m = meseCorrente ? adesso.getMonth()+1 : mese;
+      const y = annoCorrente ? adesso.getFullYear() : anno;
+      return {tipo, mese:m, anno:y, meseCorrente, annoCorrente,
+        from:`${y}-${_p2(m)}-01`, to:`${y}-${_p2(m)}-${_p2(new Date(y,m,0).getDate())}`};
+    }
+    if(tipo==="anno"){
+      const y = annoCorrente ? adesso.getFullYear() : anno;
+      return {tipo, anno:y, annoCorrente, from:`${y}-01-01`, to:`${y}-12-31`};
+    }
     return toOggi ? {tipo:"date", from:da, to:oggi, toOggi:true} : {tipo:"date", from:da, to:a};
   };
   const valido = tipo==="date" ? (!!da && (toOggi ? da<=oggi : (!!a && da<=a))) : (anno>=2000 && anno<=2100);
   function apri(){
     const iv = intervallo||{};
     setTipo(iv.tipo||"date");
-    setMese(iv.mese||adesso.getMonth()+1); setAnno(iv.anno||adesso.getFullYear());
+    const segueMese = iv.tipo==="mese" ? !!iv.meseCorrente : !intervallo;
+    const segueAnno = iv.tipo==="mese"||iv.tipo==="anno" ? !!iv.annoCorrente : !intervallo;
+    setMeseCorrente(segueMese); setAnnoCorrente(segueAnno);
+    setMese(segueMese ? adesso.getMonth()+1 : (iv.mese||adesso.getMonth()+1));
+    setAnno(segueAnno ? adesso.getFullYear() : (iv.anno||adesso.getFullYear()));
     setDa(iv.tipo==="mese"||iv.tipo==="anno" ? "" : (iv.from||"")); setA(iv.tipo==="mese"||iv.tipo==="anno" ? "" : (iv.to||""));
     setToOggi(!!iv.toOggi); setNomePref(null); setPreferiti(_leggiPreferiti()); setAperto(true);
   }
@@ -3689,15 +3708,39 @@ export function PeriodoReportButton({T, accent, intervallo, labelGlobale, onChan
             <div style={{display:"flex",gap:6}}>{tab("mese","Mese")}{tab("anno","Anno")}{tab("date","Dal – Al")}</div>
 
             {tipo==="mese"&&(
-              <div style={{display:"flex",gap:8}}>
-                <select value={mese} onChange={e=>setMese(+e.target.value)} style={{...campo,flex:1}}>
+              <>
+                <div style={{display:"flex",gap:8}}>
+                <select value={mese} disabled={meseCorrente} onChange={e=>{setMese(+e.target.value);setMeseCorrente(false);}}
+                  style={{...campo,flex:1,opacity:meseCorrente?0.6:1}}>
                   {_MESI_IT.map((m,i)=>(<option key={m} value={i+1}>{m}</option>))}
                 </select>
-                <input type="number" value={anno} onChange={e=>setAnno(+e.target.value)} style={{...campo,width:90}}/>
-              </div>
+                <input type="number" value={anno} disabled={annoCorrente}
+                  onChange={e=>{setAnno(+e.target.value);setAnnoCorrente(false);}}
+                  style={{...campo,width:90,opacity:annoCorrente?0.6:1}}/>
+                </div>
+                <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12,fontWeight:700,color:T.text,cursor:"pointer"}}>
+                  <input type="checkbox" checked={meseCorrente} onChange={e=>{setMeseCorrente(e.target.checked);if(e.target.checked)setMese(new Date().getMonth()+1);}}
+                    style={{width:18,height:18}}/>
+                  Segui il mese corrente (se disattivo, resta fisso)
+                </label>
+                <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12,fontWeight:700,color:T.text,cursor:"pointer"}}>
+                  <input type="checkbox" checked={annoCorrente} onChange={e=>{setAnnoCorrente(e.target.checked);if(e.target.checked)setAnno(new Date().getFullYear());}}
+                    style={{width:18,height:18}}/>
+                  Segui l’anno corrente (se disattivo, resta fisso)
+                </label>
+              </>
             )}
             {tipo==="anno"&&(
-              <input type="number" value={anno} onChange={e=>setAnno(+e.target.value)} style={campo}/>
+              <>
+                <input type="number" value={anno} disabled={annoCorrente}
+                  onChange={e=>{setAnno(+e.target.value);setAnnoCorrente(false);}}
+                  style={{...campo,opacity:annoCorrente?0.6:1}}/>
+                <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12,fontWeight:700,color:T.text,cursor:"pointer"}}>
+                  <input type="checkbox" checked={annoCorrente} onChange={e=>{setAnnoCorrente(e.target.checked);if(e.target.checked)setAnno(new Date().getFullYear());}}
+                    style={{width:18,height:18}}/>
+                  Segui l’anno corrente (se disattivo, resta fisso)
+                </label>
+              </>
             )}
             {tipo==="date"&&(
               <>

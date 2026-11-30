@@ -845,6 +845,14 @@ export function useAppCore(session){
   function selezionaReportMese(anno, mese){
     setReportMeseSel({anno, mese});
   }
+  function impostaReportMeseCorrente(seguire){
+    const mese = seguire ? meseCorrenteReport() : reportMeseSel;
+    setReportMeseStato({mese, segueCorrente:seguire});
+    try{
+      localStorage.setItem('reportMeseSegueCorrente', seguire ? "1" : "0");
+      if(seguire) localStorage.setItem('reportMeseSel', `${mese.anno}-${mese.mese}`);
+    }catch(e){}
+  }
   useEffect(()=>{
     try{
       localStorage.setItem('reportMeseSegueCorrente', reportMeseSegueCorrente ? "1" : "0");
@@ -975,6 +983,36 @@ export function useAppCore(session){
     conteggioConfigsRef.current = conteggioConfigs;
     saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs });
   }, [rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs]);
+
+  const haPeriodiReportDinamici = Object.values(conteggioConfigs||{}).some(cfg=>{
+    const intervalli = [
+      cfg?.intervallo,
+      ...(cfg?.sottomenu||[]).flatMap(sm=>(sm.gruppi||[]).map(g=>g.intervallo)),
+    ];
+    return intervalli.some(iv=>iv?.meseCorrente || iv?.annoCorrente);
+  });
+  const [, aggiornaPeriodiReportDinamici] = useState(0);
+  useEffect(()=>{
+    if(!haPeriodiReportDinamici) return undefined;
+    let timer;
+    const aggiorna = ()=>aggiornaPeriodiReportDinamici(v=>v+1);
+    const pianifica = ()=>{
+      const now = new Date();
+      const inizioProssimoMese = new Date(now.getFullYear(), now.getMonth()+1, 1, 0, 0, 1);
+      timer = window.setTimeout(()=>{ aggiorna(); pianifica(); }, inizioProssimoMese.getTime()-now.getTime());
+    };
+    const aggiornaSeVisibile = ()=>{
+      if(document.visibilityState==="visible") aggiorna();
+    };
+    pianifica();
+    window.addEventListener("focus", aggiorna);
+    document.addEventListener("visibilitychange", aggiornaSeVisibile);
+    return ()=>{
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", aggiorna);
+      document.removeEventListener("visibilitychange", aggiornaSeVisibile);
+    };
+  }, [haPeriodiReportDinamici]);
 
   const [showReportModelliPicker, setShowReportModelliPicker] = useState(null); // reportId aperto
   const [editFascia, setEditFascia] = useState(null); // key fascia in editing (nome/orario)
@@ -2509,6 +2547,14 @@ export function useAppCore(session){
         saveExtraHolsLocale(nuovaExtraHols);
         sincronizzaExtraHols();
       }
+    }
+    // Report e configurazioni dei menu devono essere persistenti localmente
+    // anche in modalità offline o se la scrittura remota è ancora in coda.
+    if(altri.reports!==undefined || altri.conteggio_configs!==undefined){
+      saveDatiSessioneLocale({
+        ...(altri.reports!==undefined ? { reports: altri.reports } : {}),
+        ...(altri.conteggio_configs!==undefined ? { conteggioConfigs: altri.conteggio_configs } : {}),
+      });
     }
     if(!userId) return;
     if(Object.keys(altri).length===0) return;
@@ -7796,11 +7842,18 @@ const importsRecenti = useMemo(()=>{
   function getReportRange(cfg){
     // Periodo PERSONALIZZATO di questo report (se impostato): vale al posto di quello scelto in alto.
     const iv = cfg && cfg.intervallo;
-    if(iv && iv.from && (iv.to || iv.toOggi)){
-      // "Al = sempre oggi": la data finale segue il giorno corrente
-      const t = new Date();
-      const ivTo = iv.toOggi ? `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}` : iv.to;
-      if(iv.from<=ivTo) return {from:iv.from, to:ivTo, label:iv.from+" - "+(iv.toOggi?"oggi":ivTo), personalizzato:true};
+    const periodoPersonalizzato = intervalloPersonalizzatoReport(iv);
+    if(periodoPersonalizzato){
+      let label;
+      if(iv.tipo==="mese"){
+        const [anno,mese] = periodoPersonalizzato.from.split("-");
+        label = `${MONTHS[Number(mese)-1]} ${anno}`;
+      }else if(iv.tipo==="anno"){
+        label = periodoPersonalizzato.from.slice(0,4);
+      }else{
+        label = iv.from+" - "+(iv.toOggi?"oggi":periodoPersonalizzato.to);
+      }
+      return {...periodoPersonalizzato, label, personalizzato:true};
     }
     if(reportInterval==="mese"){
       const y=reportMeseSel.anno, mIdx=reportMeseSel.mese-1; // mIdx 0-based per daysInMonth/MONTHS
@@ -9143,6 +9196,8 @@ const importsRecenti = useMemo(()=>{
     setReportIntervalPersistito,
     reportMeseSel,
     setReportMeseSel,
+    reportMeseSegueCorrente,
+    impostaReportMeseCorrente,
     selezionaReportMese,
     showMeseReportPicker,
     setShowMeseReportPicker,

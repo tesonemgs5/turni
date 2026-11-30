@@ -90,7 +90,8 @@ export default function VistaCalendario({ C }){
     touchSrcId, touchTargetId, touchStartX, touchStartY, prevGrid, modelliScrollRef,
     autoScrollRAF, autoScrollSpeed, dragOverId, setDragOverId, draggingId, setDraggingId,
     modalitaSpostamento, setModalitaSpostamento, updateAutoScroll, stopAutoScroll, reportInterval, setReportInterval, setReportIntervalPersistito,
-    reportMeseSel, setReportMeseSel, selezionaReportMese, showMeseReportPicker, setShowMeseReportPicker, reportDateFrom,
+    reportMeseSel, setReportMeseSel, reportMeseSegueCorrente, impostaReportMeseCorrente, selezionaReportMese,
+    showMeseReportPicker, setShowMeseReportPicker, reportDateFrom,
     setReportDateFrom, setReportDateFromPersistito, reportDateTo, setReportDateTo, setReportDateToPersistito, intervalliSalvati, salvaIntervalloCorrente,
     applicaIntervalloSalvato, rimuoviIntervalloSalvato, openReportConfig, setOpenReportConfig, showIntervalPicker,
     setShowIntervalPicker, indennita, setIndennita, valoreTicket, setValoreTicket, conteggioConfigs, setConteggioConfigs, showReportModelliPicker,
@@ -909,6 +910,11 @@ export default function VistaCalendario({ C }){
                     style={{width:38,height:38,borderRadius:8,border:`1px solid ${T.border}`,
                       background:T.s2,color:T.text,fontSize:16,fontWeight:800,cursor:"pointer",flexShrink:0}}>›</button>
                 </div>
+                <label style={{display:"flex",alignItems:"center",gap:8,marginTop:10,fontSize:12,fontWeight:700,color:T.text,cursor:"pointer"}}>
+                  <input type="checkbox" checked={reportMeseSegueCorrente}
+                    onChange={e=>impostaReportMeseCorrente(e.target.checked)} style={{width:18,height:18}}/>
+                  Segui il mese corrente (se disattivo, resta fisso)
+                </label>
               </div>
             )}
             {reportInterval==="anno" && (
@@ -926,6 +932,11 @@ export default function VistaCalendario({ C }){
                     style={{width:38,height:38,borderRadius:8,border:`1px solid ${T.border}`,
                       background:T.s2,color:T.text,fontSize:16,fontWeight:800,cursor:"pointer",flexShrink:0}}>›</button>
                 </div>
+                <label style={{display:"flex",alignItems:"center",gap:8,marginTop:10,fontSize:12,fontWeight:700,color:T.text,cursor:"pointer"}}>
+                  <input type="checkbox" checked={reportMeseSegueCorrente}
+                    onChange={e=>impostaReportMeseCorrente(e.target.checked)} style={{width:18,height:18}}/>
+                  Segui l’anno corrente (se disattivo, resta fisso)
+                </label>
               </div>
             )}
             {reportInterval==="custom" && (
