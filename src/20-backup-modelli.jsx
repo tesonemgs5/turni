@@ -1,20 +1,19 @@
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "./11-supabase";
 import { scaricaFileTesto } from "./18-scarica-file";
-import { leggiCodaSync } from "./04-Rotazione";
 
 // Copie di emergenza PER MODELLO (tabella backup_per_modello, riempita dal database ogni domenica).
 // Ogni copia contiene il modello e tutti i suoi eventi. Qui: elenco, ripristino di un solo modello, scarico file.
 const orarioDi = x => (x.inizio || x.fine) ? `${x.inizio || "?"}–${x.fine || "?"}` : "senza orario";
 const nomeOrario = x => `${x.titolo} · ${orarioDi(x)}`;
 
-function BackupPerModello({ T }) {
+function BackupPerModello({ T, userId, ripristinaModelliLocale, ripristinaRestoLocale }) {
   const [elenco, setElenco] = useState(null);
   const [cerca, setCerca] = useState("");
   const [msg, setMsg] = useState("");
   const [lavoro, setLavoro] = useState(false);
   const [sel, setSel] = useState(() => new Set());
-  // "Il resto": impostazioni, eventi senza modello, gruppi (copie in backup_resto, ripristino con ripristina_resto)
+  // "Il resto": impostazioni, eventi senza modello e gruppi.
   const [restoAperto, setRestoAperto] = useState(false);
   const [copieResto, setCopieResto] = useState(null);
   const [copiaSel, setCopiaSel] = useState("");
@@ -47,15 +46,16 @@ function BackupPerModello({ T }) {
 
   async function ripristina(x) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setMsg("❌ Sei offline: nulla è stato modificato."); return; }
-    if (!window.confirm(`Ripristinare il modello "${nomeOrario(x)}" con i suoi ${x.n_eventi} eventi com'erano il ${new Date(x.creato_il).toLocaleString("it-IT")}? Gli altri modelli non vengono toccati. Prima viene salvata una copia dello stato attuale.`)) return;
+    if (!window.confirm(`Ripristinare sul dispositivo locale il modello "${nomeOrario(x)}" con i suoi ${x.n_eventi} eventi com'erano il ${new Date(x.creato_il).toLocaleString("it-IT")}? Gli altri modelli non vengono toccati. Supabase non verrà modificato.`)) return;
     setLavoro(true); setMsg("⏳ Ripristino in corso...");
     try {
-      const { data, error } = await supabase.rpc("ripristina_modello", { p_modello_id: x.modello_id, p_batch_id: x.batch_id });
+      if (typeof ripristinaModelliLocale !== "function") throw new Error("Ripristino locale non disponibile.");
+      const { data, error } = await supabase.rpc("backup_modello_dati", { p_modello_id: x.modello_id, p_batch_id: x.batch_id });
       if (error) throw error;
-      setMsg(`✅ Ripristinato "${nomeOrario(x)}": ${data?.eventi_ripristinati ?? 0} eventi. Ricarico l'app...`);
-      try { localStorage.setItem("turnipm_pull_da_supabase", "1"); } catch (e) {}
-      setTimeout(() => window.location.reload(), 2000);
-    } catch (e) { setLavoro(false); setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nulla è cambiato."); }
+      const esito = await ripristinaModelliLocale([{ modelloId: x.modello_id, data }]);
+      setMsg(`✅ Ripristinato in locale "${nomeOrario(x)}": ${esito.eventi} eventi. Supabase non è stato modificato.`);
+    } catch (e) { setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nessun dato è stato applicato."); }
+    setLavoro(false);
   }
 
   const selezionati = (elenco || []).filter(x => sel.has(x.modello_id));
@@ -66,15 +66,20 @@ function BackupPerModello({ T }) {
   async function ripristinaSelezionati() {
     if (!selezionati.length) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setMsg("❌ Sei offline: nulla è stato modificato."); return; }
-    if (!window.confirm(`Ripristinare ${selezionati.length} modelli con i loro ${eventiSel} eventi, come nell'ultima copia? Gli altri modelli non vengono toccati. Prima viene salvata una copia dello stato attuale. Se uno fallisce, non cambia nulla.`)) return;
+    if (!window.confirm(`Ripristinare sul dispositivo locale ${selezionati.length} modelli con i loro ${eventiSel} eventi, dalle copie selezionate? Gli altri modelli non vengono toccati. Supabase non verrà modificato.`)) return;
     setLavoro(true); setMsg("⏳ Ripristino in corso...");
     try {
-      const { data, error } = await supabase.rpc("ripristina_modelli", { p_ids: selezionati.map(x => x.modello_id) });
-      if (error) throw error;
-      setMsg(`✅ Ripristinati ${data?.modelli_ripristinati ?? selezionati.length} modelli, ${data?.eventi_ripristinati ?? 0} eventi. Ricarico l'app...`);
-      try { localStorage.setItem("turnipm_pull_da_supabase", "1"); } catch (e) {}
-      setTimeout(() => window.location.reload(), 2000);
-    } catch (e) { setLavoro(false); setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nulla è cambiato."); }
+      if (typeof ripristinaModelliLocale !== "function") throw new Error("Ripristino locale non disponibile.");
+      const copie = [];
+      for (const x of selezionati) {
+        const { data, error } = await supabase.rpc("backup_modello_dati", { p_modello_id: x.modello_id, p_batch_id: x.batch_id });
+        if (error) throw error;
+        copie.push({ modelloId: x.modello_id, data });
+      }
+      const esito = await ripristinaModelliLocale(copie);
+      setMsg(`✅ Ripristinati in locale ${esito.modelli} modelli e ${esito.eventi} eventi. Supabase non è stato modificato.`);
+    } catch (e) { setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nessun dato è stato applicato."); }
+    setLavoro(false);
   }
 
   async function caricaResto() {
@@ -95,18 +100,22 @@ function BackupPerModello({ T }) {
     const c = copiaResto;
     if (!c || partiValide.length === 0) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setMsg("❌ Sei offline: nulla è stato modificato."); return; }
-    let coda = []; try { coda = leggiCodaSync(); } catch (e) {}
-    if (Array.isArray(coda) && coda.length > 0) { setMsg("⚠️ Ci sono modifiche di questo dispositivo non ancora inviate a Supabase: aspetta che arrivino, poi riprova. Nulla è stato modificato."); return; }
     const nomi = { impostazioni: "Impostazioni (giorni importanti, colori delle fasce, festività…)", eventi: `Eventi senza modello (${c.n_eventi})`, gruppi: `Gruppi dei modelli (${c.n_gruppi})` };
-    if (!window.confirm(`Ripristinare dalla copia del ${new Date(c.creato_il).toLocaleString("it-IT")}:\n${partiValide.map(k => "• " + nomi[k]).join("\n")}\n\nImpostazioni ed eventi senza modello attuali vengono sostituiti da quelli della copia; i gruppi non cancellano nulla. Prima viene salvata una copia dello stato attuale. Continuare?`)) return;
+    if (!window.confirm(`Ripristinare in locale dalla copia del ${new Date(c.creato_il).toLocaleString("it-IT")}:\n${partiValide.map(k => "• " + nomi[k]).join("\n")}\n\nImpostazioni ed eventi senza modello attuali vengono sostituiti da quelli della copia; i gruppi non cancellano nulla. Supabase non verrà modificato. Continuare?`)) return;
     setLavoro(true); setMsg("⏳ Ripristino in corso...");
     try {
-      const { data, error } = await supabase.rpc("ripristina_resto", { p_batch_id: c.batch_id, p_parti: partiValide });
+      if (typeof ripristinaRestoLocale !== "function") throw new Error("Ripristino locale non disponibile.");
+      if (!userId) throw new Error("Utente non autenticato.");
+      const { data, error } = await supabase.from("backup_resto").select("*")
+        .eq("user_id", userId)
+        .eq("batch_id", c.batch_id)
+        .maybeSingle();
       if (error) throw error;
-      setMsg(`✅ Ripristinato: impostazioni ${data?.impostazioni_ripristinate ? "sì" : "no"}, ${data?.eventi_senza_modello_ripristinati ?? 0} eventi senza modello, ${data?.gruppi_ripristinati ?? 0} gruppi. Ricarico l'app...`);
-      try { localStorage.setItem("turnipm_pull_da_supabase", "1"); } catch (e) {}
-      setTimeout(() => window.location.reload(), 2000);
-    } catch (e) { setLavoro(false); setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nulla è cambiato."); }
+      if (!data) throw new Error("Copia del resto non trovata.");
+      const esito = await ripristinaRestoLocale(data, partiValide);
+      setMsg(`✅ Ripristino locale completato: impostazioni ${esito.impostazioni ? "sì" : "no"}, ${esito.eventi} eventi senza modello, ${esito.gruppi} gruppi. Supabase non è stato modificato.`);
+    } catch (e) { setMsg("❌ Ripristino non riuscito: " + (e?.message || e) + ". Nessun dato è stato applicato."); }
+    setLavoro(false);
   }
 
   const btn = { background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 9px", fontSize: 12, fontWeight: 800, color: T.text, cursor: "pointer" };
@@ -189,7 +198,7 @@ function BackupPerModello({ T }) {
 }
 
 // Pulsante nel blocco Supabase delle Impostazioni: apre la finestra con le copie per modello.
-export function BackupPerModelloPulsante({ T }) {
+export function BackupPerModelloPulsante({ T, userId, ripristinaModelliLocale, ripristinaRestoLocale }) {
   const [aperto, setAperto] = useState(false);
   return (
     <>
@@ -206,7 +215,7 @@ export function BackupPerModelloPulsante({ T }) {
               <div style={{ fontSize: 16, fontWeight: 900, color: T.text }}>🧩 Copie per modello</div>
               <button onClick={() => setAperto(false)} style={{ background: "none", border: "none", color: T.sub, fontSize: 22, cursor: "pointer" }}>×</button>
             </div>
-            <BackupPerModello T={T} />
+            <BackupPerModello T={T} userId={userId} ripristinaModelliLocale={ripristinaModelliLocale} ripristinaRestoLocale={ripristinaRestoLocale} />
           </div>
         </div>
       )}

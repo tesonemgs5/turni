@@ -204,7 +204,7 @@ export default function VistaModelli({ C }){
     esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase,
     sincronizzaOra, syncAuto, impostaSyncAuto, dispositivoInModifica, autorizzaRicezioneManuale,
     backupConfig, salvaBackupConfig, eliminaBackup, tieniUltimiBackup, backupTieniN, setBackupTieniN,
-    handleRestoreBackup, handleLogout, modelliOrdinati, importsRecenti, modelliDelCalendario, rinumeraSottoinsieme, spostaModelloPuro,
+    handleRestoreBackup, ripristinaBackupModelliLocale, ripristinaBackupRestoLocale, handleLogout, modelliOrdinati, importsRecenti, modelliDelCalendario, rinumeraSottoinsieme, spostaModelloPuro,
     trascinaModelloPuro, salvaModifichePosizioni, moveH24, reorderModelli, moveRotazione, moveColoreExtra, ricoloraModelliPerFasciaOraria, ensureColoreRegistrato, registraValoreAutocomplete,
     registraValoriAutocomplete, rimuoviValoreAutocomplete, saveModello, deleteModello, addColoreExtra,
     ripulisciTutteLePosizioniModelli,
@@ -2227,7 +2227,7 @@ export default function VistaModelli({ C }){
           </div>
           <div style={{fontSize:10.5,color:T.sub,marginTop:6,lineHeight:1.4}}>Dei backup automatici restano solo gli ultimi che scegli; i più vecchi vengono eliminati da soli. I backup manuali e quelli fatti prima di un ripristino restano finché non li elimini tu (tocca «Importa da Supabase» per vederli, con il cestino).</div>
           <BackupModelliConfigEStato T={T} userId={userId}/>
-          <BackupPerModelloPulsante T={T}/>
+          <BackupPerModelloPulsante T={T} userId={userId} ripristinaModelliLocale={ripristinaBackupModelliLocale} ripristinaRestoLocale={ripristinaBackupRestoLocale}/>
         </div>
         <button onClick={handleVerificaSupabase}
           style={{width:"100%",marginTop:8,background:T.s2,border:`1px solid ${T.border}`,borderRadius:10,

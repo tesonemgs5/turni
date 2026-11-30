@@ -1,6 +1,7 @@
     import { useState, useEffect, useRef, useMemo } from "react";
 import { supabase } from "./11-supabase";
-import { registraErrorePersistenzaLocale, confermaPersistenzaLocale } from "./45-persistenza-locale.js";
+import { registraErrorePersistenzaLocale, confermaPersistenzaLocale, leggiErrorePersistenzaLocale } from "./45-persistenza-locale.js";
+import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from "./46-ripristino-backup.js";
 import { scriviEsitoImport } from "./22-backup-stato";
 import { ordineAttivo, impostaOrdineAttivo, posDaRiga, colonnePosizione, payloadPosCambiate, scambiaOrdini, mapGruppoDb, colGruppo, BANDA_A, classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
 import { stessoHexColore, calcolaOrdineModelli, calcolaOrdineVisuale, classificaFasciaOrariaModello, calcolaOrdineRiordinoFasce, tipoProtrazionePerTitolo } from "./26-ordine-modelli";
@@ -4495,36 +4496,413 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     }catch(e){ segnalaErroreSoloLog(e?.message||String(e), "Pulizia backup"); avvisoBreve("❌ Pulizia non riuscita: "+(e?.message||e)); }
   }
 
-  // RIPRISTINO BACKUP — una sola richiesta, TUTTO-O-NIENTE, dentro il database (funzione ripristina_backup).
-  // Prima il ripristino scriveva ~1400 righe una alla volta: una caduta di rete lasciava Supabase a metà.
-  // Ora: la funzione salva lo stato attuale come copia di sicurezza, poi sostituisce i dati; se qualcosa
-  // va storto non cambia nulla. Rifiuta una copia con molti meno eventi di quelli attuali (salvo conferma).
-  async function handleRestoreBackup(backupId, forza=false){
-    const avvisa = (msg, stato="corso", ok=true)=>{ setSyncMsg(msg); setEsitoExportSupabase({ titolo:"Ripristino backup", stato, ok, messaggio:msg }); };
-    if(!forza && !window.confirm("Questo SOSTITUIRÀ tutti i dati attuali su Supabase con quelli del backup selezionato. Prima viene salvata una copia dello stato attuale. Continuare?")) return;
-    setShowBackupsModal(false);
-    if(typeof navigator!=="undefined" && navigator.onLine===false){ avvisa("❌ Sei offline: impossibile ripristinare. Nulla è stato modificato.","fine",false); return; }
-    avvisa("⏳ Ripristino in corso (una sola operazione, tutto-o-niente)...");
+  function verificaLocaleSenzaModificheInCoda() {
+    if (!isInitialized.current) throw new Error("L'app non ha ancora terminato il caricamento locale.");
+    if (sincInCorsoRef.current || scrittureInVoloRef.current > 0) {
+      throw new Error("C'è una sincronizzazione o una scrittura in corso. Riprova quando è terminata.");
+    }
+    const coda = leggiCodaSync();
+    const opsExtraHols = leggiOpExtraHols();
+    const erroreLocale = leggiErrorePersistenzaLocale();
+    if (erroreLocale) throw new Error(`Persistenza locale non verificata (${erroreLocale.chiave}): ${erroreLocale.messaggio}`);
+    if (coda.length || opsExtraHols.length) {
+      throw new Error("Ci sono modifiche locali non ancora sincronizzate. Sincronizzale prima di ripristinare per non perderle.");
+    }
+  }
+
+  function raggruppaEventiBackup(righe, { soloSenzaModello = false, modelloId = null } = {}) {
+    const eventi = {};
+    for (const riga of righe) {
+      const dateKey = riga?.date_key || riga?.dateKey;
+      const calendarId = riga?.calendar_id || riga?.calendarId;
+      if (!riga?.id || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || "")) || !calendarId) {
+        throw new Error("Il backup contiene un evento incompleto o con una data non valida.");
+      }
+      const idModello = riga.modello_id || riga.modelloId || null;
+      if (soloSenzaModello && idModello) continue;
+      if (modelloId && idModello && String(idModello) !== String(modelloId)) {
+        throw new Error("La copia contiene eventi associati a un altro modello.");
+      }
+      const evento = riga.date_key
+        ? mapEvSync(riga)
+        : {
+            ...riga,
+            modelloId: idModello,
+            rotazioneId: riga.rotazioneId || null,
+            parentId: riga.parentId || null,
+          };
+      if (modelloId) evento.modelloId = modelloId;
+      if (!eventi[dateKey]) eventi[dateKey] = {};
+      if (!eventi[dateKey][calendarId]) eventi[dateKey][calendarId] = [];
+      eventi[dateKey][calendarId].push(evento);
+    }
+    return eventi;
+  }
+
+  function contaEventiStore(eventi) {
+    return Object.values(eventi || {}).reduce((totale, perCalendario) =>
+      totale + Object.values(perCalendario || {}).reduce((subtotale, lista) => subtotale + (lista || []).length, 0), 0);
+  }
+
+  function applicaSnapshotLocale(snapshot) {
+    const {
+      events, calendars, modelli, rotazioni, coloriExtra, gruppi,
+      autocompleteValori, indennita, valoreTicket, conteggioConfigs,
+      calId: calIdLocale,
+    } = snapshot;
+    if (!saveToLocalStorage(events, calendars, modelli, calIdLocale, {
+      theme: snapshot.theme,
+      extraHols: snapshot.extraHols,
+      reports: snapshot.reports,
+      reportSettings: snapshot.reportSettings,
+      fasceAutomatiche: snapshot.fasceAutomatiche,
+      sundayColor: snapshot.sundayColor,
+      holidayColor: snapshot.holidayColor,
+      nationalHolsEnabled: snapshot.nationalHolsEnabled,
+      calEventRows: snapshot.calEventRows,
+      calRow1Field: snapshot.calRow1Field,
+      calRow2Field: snapshot.calRow2Field,
+      rotazioni,
+      coloriExtra,
+      gruppi,
+      autocompleteValori,
+      indennita,
+      valoreTicket,
+      conteggioConfigs,
+    })) {
+      throw new Error("Salvataggio locale fallito: il ripristino è stato annullato e nessun dato è stato applicato all'app.");
+    }
+
+    applicandoSnapshotLocale.current = true;
     try {
-      const { data, error } = await supabase.rpc("ripristina_backup", { p_backup_id: backupId, p_forza: !!forza });
+      setStore(snapshot.store);
+      setModelli(modelli);
+      setRotazioni(rotazioni);
+      setColoriExtra(coloriExtra);
+      setGruppi(gruppi);
+      setAutocompleteValori(autocompleteValori);
+      setIndennita(indennita);
+      setValoreTicket(valoreTicket);
+      setConteggioConfigs(conteggioConfigs);
+      setCalId(calIdLocale);
+    } finally {
+      applicandoSnapshotLocale.current = false;
+    }
+    registraModificaLocale();
+  }
+
+  function costruisciSnapshotCompleto(backup) {
+    const settings = backup.user_settings || {};
+    let fasceAutomatiche = settings.fasce_automatiche || FASCE_AUTOMATICHE_DEFAULT;
+    if (!Array.isArray(fasceAutomatiche)) throw new Error("Le fasce automatiche del backup non sono valide.");
+    const fasciaNotte = fasceAutomatiche.find(f => f.key === "notte");
+    const fasciaTerzoTurno = fasceAutomatiche.find(f => f.key === "terzo_turno");
+    if (fasciaNotte && fasciaTerzoTurno && fasciaNotte.from === 1080 && fasciaTerzoTurno.to === 1080) {
+      fasceAutomatiche = fasceAutomatiche.map(f => f.key === "notte" ? { ...f, from: 1081 } : f);
+    }
+    if (settings.extra_hols != null && !Array.isArray(settings.extra_hols)) throw new Error("I giorni importanti e festivi del backup non sono validi.");
+    if (settings.reports != null && !Array.isArray(settings.reports)) throw new Error("I report del backup non sono validi.");
+    if (settings.report_settings != null && (typeof settings.report_settings !== "object" || Array.isArray(settings.report_settings))) {
+      throw new Error("Le impostazioni report del backup non sono valide.");
+    }
+    if (settings.conteggio_configs != null && (typeof settings.conteggio_configs !== "object" || Array.isArray(settings.conteggio_configs))) {
+      throw new Error("Le configurazioni di conteggio del backup non sono valide.");
+    }
+    if (backup.calendars.some(c => !c.id)) throw new Error("Il backup contiene un calendario senza identificativo.");
+    const calendars = [...backup.calendars]
+      .sort((a, b) => {
+        if (a.sort_order == null && b.sort_order == null) return String(a.id).localeCompare(String(b.id));
+        if (a.sort_order == null) return 1;
+        if (b.sort_order == null) return -1;
+        return a.sort_order - b.sort_order || String(a.id).localeCompare(String(b.id));
+      })
+      .map(mapCalSync);
+    const calendarIds = new Set(calendars.map(c => String(c.id)));
+    const events = raggruppaEventiBackup(backup.events);
+    for (const [dateKey, byCalendar] of Object.entries(events)) {
+      for (const [calendarId, lista] of Object.entries(byCalendar)) {
+        if (!calendarIds.has(String(calendarId))) throw new Error(`Evento del ${dateKey} riferito a un calendario assente nel backup.`);
+        if (!Array.isArray(lista)) throw new Error("Il backup contiene una lista eventi non valida.");
+      }
+    }
+    if (backup.modelli.some(m => !m.id || (m.calendar_id && !calendarIds.has(String(m.calendar_id))))) {
+      throw new Error("Il backup contiene un modello senza identificativo o riferito a un calendario assente.");
+    }
+    if (backup.rotazioni.some(r => !r.id)) throw new Error("Il backup contiene una rotazione senza identificativo.");
+    if (backup.colori.some(c => !c.hex)) throw new Error("Il backup contiene un colore senza identificativo.");
+    if (backup.gruppi_modelli.some(g => !g.id)) throw new Error("Il backup contiene un gruppo senza identificativo.");
+    const modelli = backup.modelli.map(m => mapModSync(m, fasceAutomatiche));
+    const rotazioni = backup.rotazioni.map(mapRotSync);
+    const coloriExtra = backup.colori
+      .map(c => ({ hex: c.hex, label: c.label || null, sortOrder: c.sort_order || 0 }))
+      .sort((a, b) => a.sortOrder - b.sortOrder || String(a.hex).localeCompare(String(b.hex)));
+    const gruppi = backup.gruppi_modelli.map(mapGruppoDb);
+    const autocompleteValori = { titolo: [], nome_visualizzato: [], auto: [], luogo: [], collega: [] };
+    backup.autocomplete_valori.forEach(r => {
+      if (!autocompleteValori[r.campo] || typeof r.valore !== "string") throw new Error(`Valore autocomplete non valido nel backup: ${r.campo || "vuoto"}.`);
+      autocompleteValori[r.campo].push(r.valore);
+    });
+    Object.values(autocompleteValori).forEach(valori => valori.sort((a, b) => a.localeCompare(b)));
+    const reports = settings.reports || [];
+    const reportSettings = settings.report_settings || {};
+    const indennita = settings.indennita || { diurno: "", notturno: "", festivo: "", notturno_festivo: "" };
+    const valoreTicket = settings.valore_ticket || "";
+    const conteggioConfigs = settings.conteggio_configs || {};
+    const extraHols = settings.extra_hols || [];
+    const calIdLocale = calendars.some(c => c.id === calId) ? calId : (calendars[0]?.id || null);
+    const store = {
+      ...storeRef.current,
+      calendars,
+      events,
+      theme: settings.theme || "auto",
+      extraHols,
+      reports,
+      reportSettings,
+      fasceAutomatiche,
+      sundayColor: settings.sunday_color || "",
+      holidayColor: settings.holiday_color || "",
+      nationalHolsEnabled: settings.national_hols_enabled || FESTIVITA_DEFAULT_ATTIVE,
+      calEventRows: settings.cal_event_rows || 1,
+      calRow1Field: settings.cal_row1_field || "titolo",
+      calRow2Field: settings.cal_row2_field || "---",
+    };
+    return {
+      ...store,
+      store,
+      events,
+      calendars,
+      modelli,
+      rotazioni,
+      coloriExtra,
+      gruppi,
+      autocompleteValori,
+      indennita,
+      valoreTicket,
+      conteggioConfigs,
+      reports,
+      reportSettings,
+      extraHols,
+      fasceAutomatiche,
+      sundayColor: store.sundayColor,
+      holidayColor: store.holidayColor,
+      nationalHolsEnabled: store.nationalHolsEnabled,
+      calEventRows: store.calEventRows,
+      calRow1Field: store.calRow1Field,
+      calRow2Field: store.calRow2Field,
+      calId: calIdLocale,
+    };
+  }
+
+  async function handleRestoreBackup(backupId){
+    const avvisa = (msg, stato="corso", ok=true)=>{ setSyncMsg(msg); setEsitoExportSupabase({ titolo:"Ripristino backup", stato, ok, messaggio:msg }); };
+    if(typeof navigator!=="undefined" && navigator.onLine===false){ avvisa("❌ Sei offline: impossibile leggere il backup. Nulla è stato modificato.","fine",false); return; }
+    avvisa("⏳ Lettura e verifica del backup...");
+    try {
+      verificaLocaleSenzaModificheInCoda();
+      const { data: riga, error } = await supabase.from("backups")
+        .select("id, data")
+        .eq("user_id", userId)
+        .eq("id", backupId)
+        .maybeSingle();
       if(error) throw error;
-      if(data && data.ok===false && data.motivo==="backup_piu_piccolo"){
-        avvisa(`🛑 Ripristino FERMATO: questo backup ha ${data.eventi_backup} eventi, ma ora su Supabase ne hai ${data.eventi_attuali}. Ripristinarlo ti farebbe perdere dati. Non è stato modificato nulla.`,"fine",false);
-        if(window.confirm(`Questo backup ha MOLTI MENO eventi (${data.eventi_backup}) di quelli attuali (${data.eventi_attuali}). Vuoi ripristinarlo lo stesso? I dati attuali verranno prima salvati in una copia di sicurezza.`)){
-          return handleRestoreBackup(backupId, true);
-        }
+      if(!riga?.data) throw new Error("Backup non trovato o privo di dati.");
+      const backup = normalizzaBackupCompleto(riga.data);
+      const snapshot = costruisciSnapshotCompleto(backup);
+      const eventiAttuali = contaEventiStore(storeRef.current.events);
+      const eventiBackup = contaEventiStore(snapshot.events);
+      if(!window.confirm(`Ripristinare sul dispositivo locale il backup del ${new Date(backupsList.find(b => b.id === backupId)?.created_at || Date.now()).toLocaleString("it-IT")}?\n\n${eventiBackup} eventi, ${snapshot.modelli.length} modelli e ${snapshot.calendars.length} calendari sostituiranno i dati locali attuali (${eventiAttuali} eventi). Supabase non verrà modificato. Per propagare il ripristino agli altri dispositivi, dopo la verifica dovrai esportarlo su Supabase.`)) {
+        setSyncMsg("");
+        setEsitoExportSupabase(null);
         return;
       }
-      if(!data || data.ok!==true) throw new Error("Risposta inattesa dal server");
-      const riga = `${data.eventi} eventi, ${data.modelli} modelli, ${data.calendari} calendari, ${data.rotazioni} rotazioni, ${data.colori} colori`;
-      registraAttivita("Ripristino backup", `✅ Ripristinato su Supabase: ${riga}`, { chiave:"ripristino-backup", supabase:"ok" });
-      avvisa(`✅ Ripristino completato su Supabase: ${riga}. Ricarico l'app...`,"fine",true);
-      try{ localStorage.setItem("turnipm_pull_da_supabase","1"); }catch(e){}
-      setTimeout(()=>window.location.reload(), 2500);
+      verificaLocaleSenzaModificheInCoda();
+      applicaSnapshotLocale(snapshot);
+      setShowBackupsModal(false);
+      const riepilogo = `${eventiBackup} eventi, ${snapshot.modelli.length} modelli, ${snapshot.calendars.length} calendari`;
+      avvisa(`✅ Backup ripristinato in locale: ${riepilogo}. Supabase non è stato modificato. Per sincronizzare gli altri dispositivi, usa «Esporta su Supabase».`,"fine",true);
     } catch(e){
       segnalaErrore(e, "Ripristino backup");
-      avvisa("❌ Ripristino non riuscito: "+(e?.message||e)+". Su Supabase non è cambiato nulla (operazione tutto-o-niente).","fine",false);
+      avvisa("❌ Ripristino non riuscito: "+(e?.message||e)+". Nessun dato è stato applicato all'app e Supabase non è stato modificato.","fine",false);
     }
+  }
+
+  async function ripristinaBackupModelliLocale(copie) {
+    if (!Array.isArray(copie) || copie.length === 0) throw new Error("Nessuna copia per modello selezionata.");
+    if (new Set(copie.map(c => String(c.modelloId))).size !== copie.length) {
+      throw new Error("La selezione contiene più copie dello stesso modello.");
+    }
+    verificaLocaleSenzaModificheInCoda();
+    const fasce = storeRef.current.fasceAutomatiche || FASCE_AUTOMATICHE_DEFAULT;
+    const modelliAggiornati = [...modelliRef.current];
+    let totaleEventiRipristinati = 0;
+    const eventiAggiornati = Object.fromEntries(Object.entries(storeRef.current.events || {}).map(([data, perCalendario]) => [
+      data,
+      Object.fromEntries(Object.entries(perCalendario || {}).map(([calendarId, lista]) => [
+        calendarId,
+        (lista || []).filter(evento => !copie.some(c => String(evento.modelloId || "") === String(c.modelloId))),
+      ]).filter(([, lista]) => lista.length)),
+    ]).filter(([, perCalendario]) => Object.keys(perCalendario).length));
+
+    for (const copia of copie) {
+      const { modello, eventi } = estraiBackupModello(copia.data, copia.modelloId);
+      if (modello.calendar_id && !storeRef.current.calendars.some(c => String(c.id) === String(modello.calendar_id))) {
+        throw new Error(`Il modello "${modello.titolo || copia.modelloId}" usa un calendario non presente sul dispositivo.`);
+      }
+      const modelloLocale = mapModSync(modello, fasce);
+      const indiceModello = modelliAggiornati.findIndex(m => String(m.id) === String(copia.modelloId));
+      if (indiceModello >= 0) modelliAggiornati[indiceModello] = modelloLocale;
+      else modelliAggiornati.push(modelloLocale);
+
+      const eventiCopia = raggruppaEventiBackup(eventi, { modelloId: copia.modelloId });
+      totaleEventiRipristinati += contaEventiStore(eventiCopia);
+      for (const [data, perCalendario] of Object.entries(eventiCopia)) {
+        for (const [calendarId, lista] of Object.entries(perCalendario)) {
+          if (!storeRef.current.calendars.some(c => String(c.id) === String(calendarId))) {
+            throw new Error(`Un evento del modello "${modello.titolo || copia.modelloId}" usa un calendario non presente sul dispositivo.`);
+          }
+          eventiAggiornati[data] = eventiAggiornati[data] || {};
+          eventiAggiornati[data][calendarId] = [...(eventiAggiornati[data][calendarId] || []), ...lista];
+        }
+      }
+    }
+
+    if (!saveToLocalStorage(eventiAggiornati, storeRef.current.calendars, modelliAggiornati, calId)) {
+      throw new Error("Salvataggio locale fallito: i modelli ripristinati non sono stati applicati all'app.");
+    }
+    applicandoSnapshotLocale.current = true;
+    try {
+      setStore(prev => ({ ...prev, events: eventiAggiornati }));
+      setModelli(modelliAggiornati);
+    } finally {
+      applicandoSnapshotLocale.current = false;
+    }
+    registraModificaLocale();
+    return {
+      modelli: copie.length,
+      eventi: totaleEventiRipristinati,
+    };
+  }
+
+  async function ripristinaBackupRestoLocale(dati, parti) {
+    verificaLocaleSenzaModificheInCoda();
+    const backup = estraiBackupResto(dati, parti);
+    const storeCorrente = storeRef.current;
+    let storeNuovo = { ...storeCorrente };
+    let gruppiNuovi = gruppiRef.current;
+    let indennitaNuova = indennita;
+    let valoreTicketNuovo = valoreTicket;
+    let conteggioConfigsNuovi = conteggioConfigs;
+
+    if (parti.includes("impostazioni")) {
+      const settings = backup.impostazioni;
+      const chiaviImpostazioni = [
+        "theme", "extra_hols", "reports", "report_settings", "fasce_automatiche",
+        "sunday_color", "holiday_color", "national_hols_enabled", "cal_event_rows",
+        "cal_row1_field", "cal_row2_field", "indennita", "valore_ticket", "conteggio_configs",
+      ];
+      if (!chiaviImpostazioni.some(k => Object.prototype.hasOwnProperty.call(settings, k))) {
+        throw new Error("La copia selezionata non contiene impostazioni ripristinabili.");
+      }
+      if (settings.extra_hols != null && !Array.isArray(settings.extra_hols)) throw new Error("I giorni importanti e festivi della copia non sono validi.");
+      if (settings.reports != null && !Array.isArray(settings.reports)) throw new Error("I report della copia non sono validi.");
+      if (settings.fasce_automatiche != null && !Array.isArray(settings.fasce_automatiche)) throw new Error("Le fasce automatiche della copia non sono valide.");
+      if (settings.report_settings != null && (typeof settings.report_settings !== "object" || Array.isArray(settings.report_settings))) {
+        throw new Error("Le impostazioni report della copia non sono valide.");
+      }
+      if (settings.conteggio_configs != null && (typeof settings.conteggio_configs !== "object" || Array.isArray(settings.conteggio_configs))) {
+        throw new Error("Le configurazioni di conteggio della copia non sono valide.");
+      }
+      storeNuovo = {
+        ...storeNuovo,
+        ...(settings.theme !== undefined ? { theme: settings.theme } : {}),
+        ...(settings.extra_hols !== undefined ? { extraHols: settings.extra_hols } : {}),
+        ...(settings.reports !== undefined ? { reports: settings.reports } : {}),
+        ...(settings.report_settings !== undefined ? { reportSettings: settings.report_settings } : {}),
+        ...(settings.fasce_automatiche !== undefined ? { fasceAutomatiche: settings.fasce_automatiche } : {}),
+        ...(settings.sunday_color !== undefined ? { sundayColor: settings.sunday_color } : {}),
+        ...(settings.holiday_color !== undefined ? { holidayColor: settings.holiday_color } : {}),
+        ...(settings.national_hols_enabled !== undefined ? { nationalHolsEnabled: settings.national_hols_enabled } : {}),
+        ...(settings.cal_event_rows !== undefined ? { calEventRows: settings.cal_event_rows } : {}),
+        ...(settings.cal_row1_field !== undefined ? { calRow1Field: settings.cal_row1_field } : {}),
+        ...(settings.cal_row2_field !== undefined ? { calRow2Field: settings.cal_row2_field } : {}),
+      };
+      if (settings.indennita !== undefined) indennitaNuova = settings.indennita;
+      if (settings.valore_ticket !== undefined) valoreTicketNuovo = settings.valore_ticket;
+      if (settings.conteggio_configs !== undefined) conteggioConfigsNuovi = settings.conteggio_configs;
+    }
+
+    if (parti.includes("eventi")) {
+      const eventiResto = raggruppaEventiBackup(backup.eventi, { soloSenzaModello: true });
+      const eventiAggiornati = Object.fromEntries(Object.entries(storeNuovo.events || {}).map(([data, perCalendario]) => [
+        data,
+        Object.fromEntries(Object.entries(perCalendario || {}).map(([calendarId, lista]) => [
+          calendarId,
+          (lista || []).filter(evento => !!evento.modelloId),
+        ]).filter(([, lista]) => lista.length)),
+      ]).filter(([, perCalendario]) => Object.keys(perCalendario).length));
+      for (const [data, perCalendario] of Object.entries(eventiResto)) {
+        for (const [calendarId, lista] of Object.entries(perCalendario)) {
+          if (!storeNuovo.calendars.some(c => String(c.id) === String(calendarId))) {
+            throw new Error(`Un evento della copia fa riferimento a un calendario non presente (${calendarId}).`);
+          }
+          eventiAggiornati[data] = eventiAggiornati[data] || {};
+          eventiAggiornati[data][calendarId] = [...(eventiAggiornati[data][calendarId] || []), ...lista];
+        }
+      }
+      storeNuovo.events = eventiAggiornati;
+    }
+
+    if (parti.includes("gruppi")) {
+      const mappa = new Map((gruppiNuovi || []).map(g => [String(g.id), g]));
+      backup.gruppi.forEach(g => {
+        const gruppo = g.calendarId !== undefined ? g : mapGruppoDb(g);
+        mappa.set(String(gruppo.id), gruppo);
+      });
+      gruppiNuovi = [...mappa.values()];
+    }
+
+    const fasceAutomatiche = storeNuovo.fasceAutomatiche || FASCE_AUTOMATICHE_DEFAULT;
+    const extraHols = storeNuovo.extraHols || [];
+    if (!saveToLocalStorage(storeNuovo.events, storeNuovo.calendars, modelliRef.current, calId, {
+      theme: storeNuovo.theme || "auto",
+      extraHols,
+      reports: storeNuovo.reports || [],
+      reportSettings: storeNuovo.reportSettings || {},
+      fasceAutomatiche,
+      sundayColor: storeNuovo.sundayColor || "",
+      holidayColor: storeNuovo.holidayColor || "",
+      nationalHolsEnabled: storeNuovo.nationalHolsEnabled || FESTIVITA_DEFAULT_ATTIVE,
+      calEventRows: storeNuovo.calEventRows || 1,
+      calRow1Field: storeNuovo.calRow1Field || "titolo",
+      calRow2Field: storeNuovo.calRow2Field || "---",
+      rotazioni,
+      coloriExtra,
+      gruppi: gruppiNuovi,
+      autocompleteValori,
+      indennita: indennitaNuova,
+      valoreTicket: valoreTicketNuovo,
+      conteggioConfigs: conteggioConfigsNuovi,
+    })) {
+      throw new Error("Salvataggio locale fallito: la copia del resto non è stata applicata all'app.");
+    }
+    applicandoSnapshotLocale.current = true;
+    try {
+      setStore(storeNuovo);
+      if (parti.includes("gruppi")) setGruppi(gruppiNuovi);
+      if (parti.includes("impostazioni")) {
+        setIndennita(indennitaNuova);
+        setValoreTicket(valoreTicketNuovo);
+        setConteggioConfigs(conteggioConfigsNuovi);
+      }
+    } finally {
+      applicandoSnapshotLocale.current = false;
+    }
+    registraModificaLocale();
+    return {
+      impostazioni: parti.includes("impostazioni"),
+      eventi: parti.includes("eventi") ? contaEventiStore(raggruppaEventiBackup(backup.eventi, { soloSenzaModello: true })) : 0,
+      gruppi: parti.includes("gruppi") ? backup.gruppi.length : 0,
+    };
   }
 
   async function handleLogout(){
@@ -8937,6 +9315,8 @@ const importsRecenti = useMemo(()=>{
     handleVerificaSupabase,
     esitoVerificaSupabase, setEsitoVerificaSupabase, esitoExportSupabase, setEsitoExportSupabase, sincronizzaOra, syncAuto, impostaSyncAuto, dispositivoInModifica, autorizzaRicezioneManuale,
     handleRestoreBackup,
+    ripristinaBackupModelliLocale,
+    ripristinaBackupRestoLocale,
     handleEsportaBackupLocale,
     handleFileSelezionatoImportLocale,
     handleImportaUltimoBackupCartella,

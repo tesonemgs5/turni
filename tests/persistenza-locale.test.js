@@ -68,11 +68,13 @@ test("mantiene auth indipendente dal blocco di persistenza dati", async () => {
   assert.equal((await gateway.auth.signOut()).error, null);
 });
 
-test("non esegue RPC che mutano direttamente i dati di backup", async () => {
+test("blocca tutti gli RPC di ripristino che mutano direttamente i dati remoti", async () => {
   const contatori = { scritture: 0, richieste: 0, rpcCalls: 0 };
   const gateway = creaGatewayPersistenzaLocale(creaClientFake(contatori), () => ({ ok: true }));
-  const esito = await gateway.rpc("ripristina_backup", { p_backup_id: "backup" });
-  assert.equal(esito.error.code, "LOCAL_RESTORE_REQUIRED");
+  for (const nome of ["ripristina_backup", "ripristina_modello", "ripristina_modelli", "ripristina_resto"]) {
+    const esito = await gateway.rpc(nome, { p_backup_id: "backup" });
+    assert.equal(esito.error.code, "LOCAL_RESTORE_REQUIRED");
+  }
   assert.equal(contatori.rpcCalls, 0);
 });
 
