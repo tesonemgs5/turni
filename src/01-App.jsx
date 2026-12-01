@@ -930,6 +930,7 @@ function AppInterno({ session }){
             .filter(i=>i.calendarId===calPersonaleId||i.calendarId===calStellaId)
             .map(i=>({...i, calName: store.calendars.find(c=>c.id===i.calendarId)?.name||""}))}
           year={year} month={month}
+          attesaPopup={codaErrori.length>0}
           onClose={()=>setShowImportaFotoDialog(false)}
           onConfirm={async(righeValide, tipoTabella)=>{
             const n = await importaEventiSingoli(righeValide, tipoTabella);

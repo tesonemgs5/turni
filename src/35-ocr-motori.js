@@ -291,13 +291,11 @@ export function estraiBox(probability, width, height, sourceWidth, sourceHeight)
       sum += probability[idx]; count++;
       if(x < minX) minX = x; if(x > maxX) maxX = x;
       if(y < minY) minY = y; if(y > maxY) maxY = y;
-      const neighbors = [x > 0 ? idx - 1 : -1, x < width - 1 ? idx + 1 : -1,
-        y > 0 ? idx - width : -1, y < height - 1 ? idx + width : -1];
-      for(const next of neighbors){
-        if(next >= 0 && !visited[next] && probability[next] >= threshold){
-          visited[next] = 1; stack.push(next);
-        }
-      }
+      // Vicini controllati uno a uno, senza creare un array per ogni pixel.
+      if(x > 0 && !visited[idx - 1] && probability[idx - 1] >= threshold){ visited[idx - 1] = 1; stack.push(idx - 1); }
+      if(x < width - 1 && !visited[idx + 1] && probability[idx + 1] >= threshold){ visited[idx + 1] = 1; stack.push(idx + 1); }
+      if(y > 0 && !visited[idx - width] && probability[idx - width] >= threshold){ visited[idx - width] = 1; stack.push(idx - width); }
+      if(y < height - 1 && !visited[idx + width] && probability[idx + width] >= threshold){ visited[idx + width] = 1; stack.push(idx + width); }
     }
     const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
     const score = sum / count;

@@ -501,7 +501,7 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport}){
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, attesaPopup=false}){
   const [step, setStep] = useState("scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
   const [tipoTabella, setTipoTabella] = useState(null); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
@@ -517,6 +517,8 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   const [nRigheAggiunte, setNRigheAggiunte] = useState(0);
   const [motoreFase, setMotoreFase] = useState(null); // "parallelo" | null (JSON)
   const [esitoMotore, setEsitoMotore] = useState("");
+  // Stringa di avviso mostrata durante la lettura in background (nessuna finestra).
+  const [avvisoBackground, setAvvisoBackground] = useState("");
   // Doppio controllo del PDF COT: null | { stato:"ok" } | { stato:"diverso"|"nonverificato", differenze, motivo, turni }
   const [verificaCot, setVerificaCot] = useState(null);
   // Dettaglio dell'ultima importazione; i turni OCR senza modello sono esclusi
@@ -684,9 +686,14 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     await eseguiMotori(file);
   }
 
-  async function eseguiMotori(file, righePdf = []){
+  // Lettura in background, un passaggio dietro l'altro (mai in parallelo, per non
+  // saturare memoria e thread dell'app): 1 testo PDF (gia' fatto dal chiamante),
+  // 2 Tesseract, 3 PaddleOCR. Nessuna finestra, solo una stringa di avviso.
+  const respira = ()=>new Promise(r=>setTimeout(r, 60));
+
+  async function eseguiMotori(file, righePdf = [], haTesto = false){
     if(!file) return;
-    setMotoreFase("parallelo");
+    setMotoreFase("sequenza");
     setErrore("");
     setEsitoMotore("");
     setStep("ocr");
@@ -699,72 +706,85 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     const aggiornaStatoMotore = (motore, aggiornamento) => {
       setStatoMotori(prev=>({...prev, [motore]:{...(prev?.[motore]||{}), ...aggiornamento}}));
     };
-    const risultati = await Promise.all(MOTORI_OCR.map(async motore=>{
-      aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
-      try{
-        const input = motore==="tesseract" ? await preprocessaImmagine(file) : file;
-        const risultato = await tentativoOCR(input, progresso=>aggiornaStatoMotore(motore, { progresso }), tipoTabella, motore);
-        aggiornaStatoMotore(motore, {
-          stato:risultato.righeElaborate.length ? "Completato" : "Nessun turno riconosciuto",
-          progresso:100,
-          righe:risultato.righeElaborate.length,
-        });
-        return { motore, righe:risultato.righeElaborate };
-      }catch(err){
-        segnalaErroreSoloLog(err, `OCR lettura foto (${NOME_MOTORE[motore]})`);
-        const msg = err && (err.isErroreRete || err.isErroreImport)
-          ? err.message
-          : `Errore durante la lettura della foto con ${NOME_MOTORE[motore]}.`;
-        aggiornaStatoMotore(motore, { stato:"Errore", progresso:100, errore:msg });
-        return { motore, righe:[], errore:msg };
+    const totale = MOTORI_OCR.length + (haTesto ? 1 : 0);
+    const risultati = [];
+    try{
+      for(let i=0;i<MOTORI_OCR.length;i++){
+        const motore = MOTORI_OCR[i];
+        setAvvisoBackground(`Lettura PDF in corso… passo ${i+1+(haTesto?1:0)} di ${totale} · ${NOME_MOTORE[motore]}`);
+        aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
+        await respira();
+        try{
+          const input = motore==="tesseract" ? await preprocessaImmagine(file) : file;
+          const risultato = await tentativoOCR(input, progresso=>aggiornaStatoMotore(motore, { progresso }), tipoTabella, motore);
+          aggiornaStatoMotore(motore, {
+            stato:risultato.righeElaborate.length ? "Completato" : "Nessun turno riconosciuto",
+            progresso:100,
+            righe:risultato.righeElaborate.length,
+          });
+          risultati.push({ motore, righe:risultato.righeElaborate });
+        }catch(err){
+          segnalaErroreSoloLog(err, `OCR lettura foto (${NOME_MOTORE[motore]})`);
+          const msg = err && (err.isErroreRete || err.isErroreImport)
+            ? err.message
+            : `Errore durante la lettura della foto con ${NOME_MOTORE[motore]}.`;
+          aggiornaStatoMotore(motore, { stato:"Errore", progresso:100, errore:msg });
+          risultati.push({ motore, righe:[], errore:msg });
+        }
+        await respira();
       }
-    }));
 
-    const risultatiCompleti = [
-      ...(righePdf.length ? [{ motore:"pdf", righe:righePdf }] : []),
-      ...risultati,
-    ];
-    const { righe:righeDaImportare, conflitti } = unisciRigheOcr(risultatiCompleti, tipoTabella);
-    const motoriFalliti = risultati.filter(r=>r.errore);
-    let nImportati = 0;
-    if(righeDaImportare.length){
-      try{
-        nImportati = (await onConfirm(righeDaImportare)) || 0;
-      }catch(errImport){
-        segnalaErroreSoloLog(errImport, "Importazione dei turni rilevati da OCR");
-        setEsitoMotore(errImport?.message || "Non è stato possibile salvare i turni riconosciuti.");
+      const risultatiCompleti = [
+        ...(righePdf.length ? [{ motore:"pdf", righe:righePdf }] : []),
+        ...risultati,
+      ];
+      const { righe:righeDaImportare, conflitti } = unisciRigheOcr(risultatiCompleti, tipoTabella);
+      const motoriFalliti = risultati.filter(r=>r.errore);
+      let nImportati = 0;
+      if(righeDaImportare.length){
+        try{
+          nImportati = (await onConfirm(righeDaImportare)) || 0;
+        }catch(errImport){
+          segnalaErroreSoloLog(errImport, "Importazione dei turni rilevati da OCR");
+          setEsitoMotore(errImport?.message || "Non è stato possibile salvare i turni riconosciuti.");
+        }
       }
-    }
-    setNRigheAggiunte(nImportati);
-    const dettaglio = leggiDettaglioImport();
-    setRisultatoImportOcr({
-      mancanti:[],
-      sospetti:[],
-      conflitti,
-      righeUniche:righeDaImportare.length,
-      motori:risultatiCompleti.map(r=>({ nome:NOME_MOTORE[r.motore], righe:r.righe.length, errore:r.errore || "" })),
-    });
-    const esito = motoriFalliti.length===MOTORI_OCR.length
-      ? "Nessuno dei due motori OCR è riuscito a completare la lettura."
-      : (motoriFalliti.length ? "Un motore OCR non ha completato la lettura; i risultati disponibili sono stati elaborati." : "");
-    setEsitoMotore(prev=>prev || esito);
-    try {
-      registraAttivita("Import foto (OCR)", `${nImportati} aggiunti, ${dettaglio?.invariati?.length||0} già presenti, ${conflitti} discordanti ignorati`, {
-        dettagli:[`Aggiunti: ${nImportati}`, `Già presenti: ${dettaglio?.invariati?.length||0}`, `Discordanze ignorate: ${conflitti}`, ...risultatiCompleti.map(r=>`${NOME_MOTORE[r.motore]}: ${r.errore || `${r.righe.length} turni letti`}`)],
-        origine:"Import foto (OCR)", esito:motoriFalliti.length===MOTORI_OCR.length ? "Errore" : "Completato"
+      setNRigheAggiunte(nImportati);
+      const dettaglio = leggiDettaglioImport();
+      setRisultatoImportOcr({
+        mancanti:[],
+        sospetti:[],
+        conflitti,
+        righeUniche:righeDaImportare.length,
+        motori:risultatiCompleti.map(r=>({ nome:NOME_MOTORE[r.motore], righe:r.righe.length, errore:r.errore || "" })),
       });
-    }catch{}
-    setStep("riepilogo");
+      const esito = motoriFalliti.length===MOTORI_OCR.length
+        ? "Nessuno dei due motori OCR è riuscito a completare la lettura."
+        : (motoriFalliti.length ? "Un motore OCR non ha completato la lettura; i risultati disponibili sono stati elaborati." : "");
+      setEsitoMotore(prev=>prev || esito);
+      try {
+        registraAttivita("Import foto (OCR)", `${nImportati} aggiunti, ${dettaglio?.invariati?.length||0} già presenti, ${conflitti} discordanti ignorati`, {
+          dettagli:[`Aggiunti: ${nImportati}`, `Già presenti: ${dettaglio?.invariati?.length||0}`, `Discordanze ignorate: ${conflitti}`, ...risultatiCompleti.map(r=>`${NOME_MOTORE[r.motore]}: ${r.errore || `${r.righe.length} turni letti`}`)],
+          origine:"Import foto (OCR)", esito:motoriFalliti.length===MOTORI_OCR.length ? "Errore" : "Completato"
+        });
+      }catch{}
+    }catch(errGenerale){
+      // Rete di sicurezza: un errore imprevisto non deve mai lasciare l'app in attesa.
+      segnalaErroreSoloLog(errGenerale, "Lettura PDF/foto in background");
+      setEsitoMotore(errGenerale?.message || "Lettura non completata.");
+    }finally{
+      setAvvisoBackground("");
+      setStep("riepilogo");
+    }
   }
 
   // Disegna il PDF in un'immagine e avvia entrambi i motori OCR in parallelo.
-  async function avviaOcrDaPdf(file, righePdf = []){
+  async function avviaOcrDaPdf(file, righePdf = [], haTesto = false){
     setErrore("");
     setEsitoMotore("");
     setStep("lettura-pdf");
     try{
       const immagine = await renderPdfInImmagine(file);
-      setImgPreviewUrl(URL.createObjectURL(immagine));
     }catch(errRender){
       segnalaErroreSoloLog(errRender, "Disegno del PDF in immagine");
       if(righePdf.length){
@@ -789,13 +809,14 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       }
       return;
     }
-    await eseguiMotori(immagine, righePdf);
+    await eseguiMotori(immagine, righePdf, haTesto);
   }
 
   async function handleFilePdf(file){
     setMotoreFase(null);
     setEsitoMotore("");
     setErrore("");
+    setAvvisoBackground("Lettura PDF in corso… passo 1 di 3 · testo PDF");
     setStep("lettura-pdf");
 
     // I turni letti dal testo PDF vengono consolidati con i risultati OCR
@@ -810,7 +831,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
             if(!mod) continue;
             righeLocali.push({ dateKey: t.data, modelloId: mod.id });
           }
-          await avviaOcrDaPdf(file, righeLocali);
+          await avviaOcrDaPdf(file, righeLocali, true);
           return;
         }
       }catch(errPdf){
@@ -1123,12 +1144,25 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
     return true;
   }
 
-
+  // Durante la lettura: nessuna finestra, solo una stringa che non blocca l'app.
+  if(step==="ocr"||step==="lettura-pdf"){
+    return (
+      <div style={{position:"fixed",top:"env(safe-area-inset-top, 0px)",left:0,right:0,zIndex:690,
+        display:"flex",justifyContent:"center",pointerEvents:"none",padding:"6px 12px"}}>
+        <div style={{background:"rgba(0,0,0,0.78)",color:"#fff",fontSize:12,fontWeight:700,
+          borderRadius:12,padding:"6px 12px",maxWidth:"100%"}}>
+          {avvisoBackground||"Lettura PDF in corso…"}
+        </div>
+      </div>
+    );
+  }
+  // L'esito aspetta che l'utente chiuda i popup precedenti (errori in coda).
+  if(step==="riepilogo" && attesaPopup) return null;
 
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:700,
       display:"flex",alignItems:"center",justifyContent:"center",padding:16}}
-      onClick={step==="ocr"||step==="lettura-pdf" ? undefined : onClose}>
+      onClick={onClose}>
       <div style={{background:T.surface,borderRadius:16,width:"100%",maxWidth:420,maxHeight:"85vh",
         display:"flex",flexDirection:"column",boxShadow:"0 8px 32px rgba(0,0,0,0.3)"}}
         onClick={e=>e.stopPropagation()}>
