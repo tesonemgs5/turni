@@ -756,7 +756,16 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
         sospetti:[],
         conflitti,
         righeUniche:righeDaImportare.length,
-        motori:risultatiCompleti.map(r=>({ nome:NOME_MOTORE[r.motore], righe:r.righe.length, errore:r.errore || "" })),
+        motori:risultatiCompleti.map(r=>({
+          nome:NOME_MOTORE[r.motore], righe:r.righe.length, errore:r.errore || "",
+          // Resoconto separato per motore: cosa ha letto davvero, e quali turni nessun altro motore conferma.
+          turni:r.righe.map(riga=>{
+            const chiave = `${riga.dateKey}|${riga.modelloId}`;
+            const conferme = risultatiCompleti.filter(x=>x.righe.some(y=>`${y.dateKey}|${y.modelloId}` === chiave)).length;
+            const nomeModello = modelli.find(m=>m.id===riga.modelloId)?.titolo || "(modello?)";
+            return { data:riga.dateKey, titolo:nomeModello, solo:conferme<2 && risultatiCompleti.length>1 };
+          }),
+        })),
       });
       const esito = motoriFalliti.length===MOTORI_OCR.length
         ? "Nessuno dei due motori OCR è riuscito a completare la lettura."
@@ -1407,12 +1416,23 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
               </div>
 
                 {risultatoImportOcr?.motori?.length>0&&(
-                  <div style={{marginTop:12,background:"#fff",border:"1px solid #ddd",borderRadius:10,padding:10}}>
+                  <div style={{marginTop:12}}>
                     {risultatoImportOcr.motori.map(m=>(
-                      <div key={m.nome} style={{fontSize:12,color:m.errore?"#b91c1c":"#1a1a1a",padding:"4px 0"}}>
-                        <strong>{m.nome}:</strong>{" "}
-                        {m.errore ? m.errore : `${m.righe} turni riconosciuti`}
-                      </div>
+                      <details key={m.nome} open style={{marginBottom:8,background:"#fff",border:"1px solid #ddd",borderRadius:10,padding:"8px 10px"}}>
+                        <summary style={{cursor:"pointer",fontWeight:800,fontSize:13,color:m.errore?"#b91c1c":"#000"}}>
+                          {m.nome}: {m.errore ? "errore" : `${m.righe} turni letti`}
+                        </summary>
+                        <div style={{maxHeight:200,overflowY:"auto",marginTop:6}}>
+                          {m.errore && <div style={{fontSize:12,color:"#b91c1c",padding:"4px 0"}}>{m.errore}</div>}
+                          {!m.errore && m.righe===0 && <div style={{fontSize:12,color:"#92400e",padding:"4px 0"}}>Non ha letto nessun turno.</div>}
+                          {(m.turni||[]).map((x,i)=>(
+                            <div key={i} style={{fontSize:13,color:"#000",padding:"4px 0",borderBottom:i<m.turni.length-1?"1px solid #eee":"none"}}>
+                              {fmtDataIT(x.data)} — {x.titolo}
+                              {x.solo && <span style={{color:"#b45309",fontWeight:700}}> ⚠️ letto solo da questo motore</span>}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
                     ))}
                     {risultatoImportOcr.conflitti>0&&(
                       <div style={{fontSize:12,color:"#92400e",marginTop:6}}>
