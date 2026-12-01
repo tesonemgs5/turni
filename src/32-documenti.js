@@ -340,6 +340,26 @@ export async function prendiCondivisi() {
   }
 }
 
+export async function fileDaCondiviso(voce) {
+  try {
+    if (!voce?.path) return { ok: false, errore: "File condiviso non disponibile." };
+    const { Filesystem, Directory } = await import("@capacitor/filesystem");
+    const risultato = await Filesystem.readFile({ path: voce.path, directory: Directory.Data });
+    const base64 = typeof risultato.data === "string"
+      ? risultato.data
+      : await leggiBase64(risultato.data);
+    const binario = atob(base64);
+    const bytes = new Uint8Array(binario.length);
+    for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+    return {
+      ok: true,
+      file: new File([bytes], voce.nome || "condiviso", { type: voce.mime || "" }),
+    };
+  } catch (e) {
+    return { ok: false, errore: messaggio(e) };
+  }
+}
+
 export async function scartaCondiviso(voce) {
   if (!voce || !voce.path) return { ok: true };
   await cancellaFile(voce.path);

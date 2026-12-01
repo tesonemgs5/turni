@@ -54,7 +54,7 @@ function DettaglioImport({ imp, T, titolo }) {
   );
 }
 
-export function ImportaTurniJsonDialog({T, accent, dark, importsRecenti, year, month, onClose, onConfirm, onDeleteImport}){
+export function ImportaTurniJsonDialog({T, accent, dark, importsRecenti, year, month, onClose, onConfirm, onDeleteImport, initialFile=null}){
   const [step, setStep] = useState("menu"); // menu | incolla | riepilogo | registro
   const [testoJson, setTestoJson] = useState("");
   const [importando, setImportando] = useState(false);
@@ -152,6 +152,10 @@ Regole: una riga per ogni turno. "data" in formato YYYY-MM-DD. "titolo" esattame
     const file = e.target.files?.[0];
     e.target.value = "";
     if(!file) return;
+    elaboraFile(file);
+  }
+
+  function elaboraFile(file){
     if(!/\.(json|txt)$/i.test(file.name)){
       setErrore("Seleziona un file .json o .txt.");
       return;
@@ -161,6 +165,13 @@ Regole: una riga per ogni turno. "data" in formato YYYY-MM-DD. "titolo" esattame
     reader.onerror = ()=> setErrore("Impossibile leggere il file selezionato.");
     reader.readAsText(file);
   }
+
+  const fileCondivisoGestito = useRef(false);
+  useEffect(()=>{
+    if(!initialFile || fileCondivisoGestito.current) return;
+    fileCondivisoGestito.current = true;
+    elaboraFile(initialFile);
+  }, [initialFile]);
 
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:600,
@@ -462,6 +473,85 @@ Regole: una riga per ogni turno. "data" in formato YYYY-MM-DD. "titolo" esattame
 }
 // #endregion
 
+export function ImportaRotazioniCondivise({T, accent, file, rotazioni, onImport, onClose}){
+  const [errore, setErrore] = useState("");
+  const [rotazioniFile, setRotazioniFile] = useState(null);
+  const [importando, setImportando] = useState(false);
+  const fileGestito = useRef(false);
+  const tipi = new Set(["personalizzata", "domeniche", "reperibilita", "nlrs", "nlrs_scalante"]);
+
+  useEffect(()=>{
+    if(!file || fileGestito.current) return;
+    fileGestito.current = true;
+    if(!/\.json$/i.test(file.name)){
+      setErrore("L’importazione delle rotazioni richiede il file JSON esportato dalla sezione Rotazioni.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = event=>{
+      try{
+        const dati = JSON.parse(String(event.target?.result || ""));
+        if(!Array.isArray(dati) || dati.length===0) throw new Error("Il file deve contenere un elenco di rotazioni.");
+        if(dati.some(rot=>!rot || typeof rot!=="object" || !tipi.has(rot.tipo) || typeof rot.titolo!=="string")){
+          throw new Error("Il file contiene rotazioni non valide o un formato non supportato.");
+        }
+        setRotazioniFile(dati);
+      }catch(err){
+        setErrore(err?.message || "Il file JSON delle rotazioni non è valido.");
+      }
+    };
+    reader.onerror = ()=>setErrore("Impossibile leggere il file JSON delle rotazioni.");
+    reader.readAsText(file);
+  }, [file]);
+
+  async function confermaImportazione(){
+    if(!rotazioniFile || importando) return;
+    setImportando(true);
+    try{
+      const idEsistenti = new Set((rotazioni||[]).map(rot=>rot.id).filter(Boolean));
+      const nuove = rotazioniFile
+        .filter(rot=>!rot.id || !idEsistenti.has(rot.id))
+        .map((rot, indice)=>({
+          ...rot,
+          id:rot.id || `rot_import_${Date.now().toString(36)}_${indice}`,
+        }));
+      const n = await onImport(nuove);
+      setErrore(`Importate ${n} rotazioni. Quelle con ID già presente sono state ignorate.`);
+      setRotazioniFile(null);
+    }catch(err){
+      setErrore(err?.message || "Non è stato possibile importare le rotazioni.");
+    }finally{
+      setImportando(false);
+    }
+  }
+
+  return (
+    <div style={{position:"fixed",inset:0,zIndex:100002,background:"rgba(0,0,0,0.8)",
+      display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div style={{background:T.surface,color:T.text,borderRadius:14,width:"100%",maxWidth:400,padding:20}}>
+        <div style={{fontSize:16,fontWeight:900,marginBottom:8}}>Importa rotazioni</div>
+        <div style={{fontSize:12,color:T.sub,overflowWrap:"anywhere",marginBottom:12}}>{file?.name}</div>
+        {rotazioniFile&&(
+          <div style={{fontSize:13,marginBottom:12}}>
+            Trovate {rotazioniFile.length} rotazioni. L’importazione aggiunge le nuove senza sostituire quelle esistenti.
+          </div>
+        )}
+        {errore&&<div role="status" style={{fontSize:12,color:errore.startsWith("Importate")?"#15803d":"#b91c1c",marginBottom:12}}>{errore}</div>}
+        <div style={{display:"flex",gap:8}}>
+          <button type="button" disabled={importando} onClick={onClose}
+            style={{flex:1,background:T.s2,border:`1px solid ${T.border}`,borderRadius:10,color:T.text,padding:11,fontWeight:700}}>
+            Chiudi
+          </button>
+          <button type="button" disabled={!rotazioniFile||importando} onClick={confermaImportazione}
+            style={{flex:1,background:accent,border:"none",borderRadius:10,color:"#fff",padding:11,fontWeight:800,opacity:rotazioniFile?1:0.5}}>
+            {importando?"Importazione…":"Importa"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // #region SEZIONE 29: IMPORT TURNI DA OCR FOTO
 // ═══════════════════════════════════════════════════════════════
 // Preprocessing immagine per migliorare la lettura OCR: upscaling, scala di grigi
@@ -501,9 +591,9 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport}){
-  const [step, setStep] = useState("scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
-  const [tipoTabella, setTipoTabella] = useState(null); // "personale" | "stella"
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, initialFile=null, initialTipo=null}){
+  const [step, setStep] = useState(initialFile ? "upload" : "scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
+  const [tipoTabella, setTipoTabella] = useState(initialTipo); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
   const modelli = (tipoTabella==="stella" ? modelliStella : modelliPersonali) || [];
   // Ogni conferma dice all'app a quale calendario destinare le righe.
@@ -854,6 +944,16 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
 
     await avviaOcrDaPdf(file);
   }
+
+  const fileCondivisoGestito = useRef(false);
+  useEffect(()=>{
+    if(!initialFile || fileCondivisoGestito.current) return;
+    fileCondivisoGestito.current = true;
+    setImgPreviewUrl(initialFile.type.startsWith("image/") ? URL.createObjectURL(initialFile) : null);
+    if(initialFile.type === "application/pdf") handleFilePdf(initialFile);
+    else if(initialFile.type.startsWith("image/")) handleFile(initialFile);
+    else setErrore("Per leggere turni personali o Stella, condividi un PDF o un’immagine.");
+  }, [initialFile]);
 
   // Converte "1 agosto 2026" -> "2026-08-01". Tollerante a maiuscole/minuscole
   // e a piccole variazioni di spaziatura. Restituisce null se non riconosciuta.

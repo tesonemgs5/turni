@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { prendiCondivisi, collegaCondiviso, scartaCondiviso, idGiorno, periodoIniziale, testoPeriodo } from "./32-documenti";
+import { prendiCondivisi, collegaCondiviso, scartaCondiviso, fileDaCondiviso, idGiorno, periodoIniziale, testoPeriodo } from "./32-documenti";
 import { SelettoreDurata } from "./33-documenti-ui";
 import { NOMI_MESI_IT } from "./04-Rotazione";
 
@@ -9,6 +9,7 @@ import { NOMI_MESI_IT } from "./04-Rotazione";
 const GIORNI = ["L", "M", "M", "G", "V", "S", "D"];
 const p2 = (n) => String(n).padStart(2, "0");
 const chiave = (y, m0, d) => `${y}-${p2(m0 + 1)}-${p2(d)}`;
+const messaggioErrore = (errore) => String((errore && errore.message) || errore || "operazione non riuscita");
 
 function eventiDelGiorno(store, dateKey) {
   const out = [];
@@ -30,7 +31,7 @@ function dataIt(dateKey) {
   return `${d}/${m}/${y}`;
 }
 
-export function RiceviDocumento({ T, accent, store }) {
+export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = false }) {
   const oggi = new Date();
   const chiaveOggi = chiave(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
   const [coda, setCoda] = useState([]);
@@ -41,6 +42,7 @@ export function RiceviDocumento({ T, accent, store }) {
   const [periodo, setPeriodo] = useState(() => periodoIniziale()); // { n, unita }: per quanto tenerlo dopo il giorno dell'evento
   const [lavoro, setLavoro] = useState(false);
   const [esito, setEsito] = useState("");
+  const [fase, setFase] = useState("scelta"); // scelta | importazioni | collega
   const occupato = useRef(false);
 
   // Legge i file ricevuti: all'avvio e ogni volta che l'app torna in primo piano.
@@ -90,6 +92,7 @@ export function RiceviDocumento({ T, accent, store }) {
     setCoda([]);
     setGiorno(null);
     setScelta(null);
+    setFase("scelta");
     setPeriodo(periodoIniziale());
   }
 
@@ -114,6 +117,56 @@ export function RiceviDocumento({ T, accent, store }) {
     setTimeout(() => setEsito(""), 3500);
   }
 
+  async function importaCon(tipo) {
+    const voce = coda[0];
+    if (!voce) return;
+    setLavoro(true);
+    setErrori([]);
+    const risultato = await fileDaCondiviso(voce);
+    if (!risultato.ok) {
+      setErrori([`${voce.nome}: ${risultato.errore || "lettura non riuscita"}`]);
+      setLavoro(false);
+      return;
+    }
+    const nome = String(risultato.file.name || "").toLowerCase();
+    const mime = risultato.file.type || "";
+    const immagineOPdf = mime === "application/pdf" || mime.startsWith("image/")
+      || /\.(pdf|jpe?g|png|webp|heic|heif|tif{1,2})$/i.test(nome);
+    const testoJson = /\.(json|txt)$/i.test(nome);
+    if ((tipo === "personale" || tipo === "stella") && !immagineOPdf) {
+      setErrori(["Turni personali e Turni Stella richiedono un PDF o un’immagine."]);
+      setLavoro(false);
+      return;
+    }
+    if (tipo === "json" && !testoJson) {
+      setErrori(["Importa da JSON richiede un file .json o .txt. Per PDF o foto scegli Turni personali o Turni Stella."]);
+      setLavoro(false);
+      return;
+    }
+    if (tipo === "rotazioni" && !/\.json$/i.test(nome)) {
+      setErrori(["Rotazioni richiede il file .json esportato dalla sezione Rotazioni."]);
+      setLavoro(false);
+      return;
+    }
+    try {
+      onImportFile({ tipo, file: risultato.file });
+      await scartaCondiviso(voce);
+      setCoda((corrente) => corrente.slice(1));
+      setFase("scelta");
+    } catch (e) {
+      setErrori([`${voce.nome}: ${messaggioErrore(e)}`]);
+    } finally {
+      setLavoro(false);
+    }
+  }
+
+  function tornaAllaScelta() {
+    setFase("scelta");
+    setGiorno(null);
+    setScelta(null);
+    setErrori([]);
+  }
+
   const toast = esito && (
     <div style={{
       position: "fixed", bottom: 90, left: "50%", transform: "translateX(-50%)", zIndex: 100002,
@@ -123,7 +176,7 @@ export function RiceviDocumento({ T, accent, store }) {
   );
 
   // Solo errori (nessun file utilizzabile): piccolo avviso.
-  if (coda.length === 0) {
+  if (sospeso || coda.length === 0) {
     return (
       <>
         {toast}
@@ -165,6 +218,73 @@ export function RiceviDocumento({ T, accent, store }) {
     </button>
   );
 
+  if (fase === "scelta" || fase === "importazioni") {
+    const voce = coda[0];
+    const azioni = [
+      { id: "personale", icona: "👤", titolo: "Turni personali", descrizione: "Leggi tabella personale con PDF o foto" },
+      { id: "stella", icona: "⭐", titolo: "Turni Stella", descrizione: "Leggi il prospetto Stella con PDF o foto" },
+      { id: "json", icona: "📋", titolo: "Importa da JSON", descrizione: "Apri il lettore di turni da JSON o testo" },
+      { id: "rotazioni", icona: "🔄", titolo: "Rotazioni", descrizione: "Importa il JSON esportato dalla sezione Rotazioni" },
+    ];
+    return (
+      <div style={{
+        position: "fixed", inset: 0, zIndex: 100001, background: T.bg, color: T.text,
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 18,
+      }}>
+        <div style={{ width: "100%", maxWidth: 420, maxHeight: "90vh", overflowY: "auto",
+          background: T.surface, borderRadius: 16, padding: 18, boxSizing: "border-box" }}>
+          <div style={{ fontSize: 18, fontWeight: 900, marginBottom: 4 }}>
+            {fase === "scelta" ? "File condiviso" : "Scegli cosa importare"}
+          </div>
+          <div style={{ fontSize: 12, color: T.sub, marginBottom: 14, overflowWrap: "anywhere" }}>
+            {voce.nome}
+          </div>
+          {errori.length > 0 && (
+            <div role="alert" style={{ color: "#b91c1c", fontSize: 12, marginBottom: 10 }}>
+              {errori.join(" · ")}
+            </div>
+          )}
+          {fase === "scelta" ? (
+            <>
+              <button type="button" disabled={lavoro} onClick={() => setFase("collega")} style={{
+                display: "block", width: "100%", background: accent, color: "#fff", border: "none",
+                borderRadius: 10, padding: 13, marginBottom: 8, fontWeight: 800, fontSize: 14,
+              }}>📎 Lascia il file negli eventi</button>
+              <button type="button" disabled={lavoro} onClick={() => setFase("importazioni")} style={{
+                display: "block", width: "100%", background: T.s2, color: T.text,
+                border: `1px solid ${T.border}`, borderRadius: 10, padding: 13, fontWeight: 800, fontSize: 14,
+              }}>🔎 Leggi i dati dal file</button>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 12, color: T.sub, marginBottom: 10 }}>
+                Il file verrà aperto direttamente nell’importatore scelto.
+              </div>
+              {azioni.map((azione) => (
+                <button key={azione.id} type="button" disabled={lavoro}
+                  onClick={() => importaCon(azione.id)} style={{
+                    display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
+                    background: T.surface, color: T.text, border: `1px solid ${T.border}`,
+                    borderRadius: 10, padding: 11, marginBottom: 7, cursor: lavoro ? "wait" : "pointer",
+                  }}>
+                  <span style={{ fontSize: 22 }}>{azione.icona}</span>
+                  <span>
+                    <strong style={{ display: "block", fontSize: 13 }}>{azione.titolo}</strong>
+                    <span style={{ display: "block", fontSize: 11, color: T.sub }}>{azione.descrizione}</span>
+                  </span>
+                </button>
+              ))}
+              <button type="button" disabled={lavoro} onClick={tornaAllaScelta} style={{
+                width: "100%", background: "transparent", color: T.sub, border: "none",
+                padding: 9, fontWeight: 700,
+              }}>‹ Indietro</button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{
       position: "fixed", inset: 0, zIndex: 100001, background: T.bg, color: T.text, overflowY: "auto",
@@ -175,6 +295,10 @@ export function RiceviDocumento({ T, accent, store }) {
       <div style={{ fontSize: 12, color: T.sub, margin: "2px 0 12px", wordBreak: "break-word" }}>
         {nomiFile} — scegli il giorno e l'evento
       </div>
+      <button type="button" disabled={lavoro} onClick={tornaAllaScelta} style={{
+        background: "transparent", color: T.sub, border: "none", padding: "0 0 10px",
+        fontWeight: 700, cursor: "pointer",
+      }}>‹ Indietro alla scelta</button>
       {errori.length > 0 && (
         <div style={{ fontSize: 12, color: "#dc2626", marginBottom: 8 }}>{errori.join(" · ")}</div>
       )}

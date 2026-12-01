@@ -13,7 +13,7 @@ import {
   ModelForm, GrigliaRotazione, NLRSScalanteView, DomenicheView, ReperibilitaView,
 } from "./04-Rotazione";
 import { infoGriglia } from "./25-calcoli-rotazione";
-import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
+import { ImportaTurniJsonDialog, ImportaFotoDialog, ImportaRotazioniCondivise } from "./07-Turni";
 import { registraListenerPersistenzaLocale } from "./45-persistenza-locale.js";
 
 // ═══════════════════════════════════════════════════════════════
@@ -140,6 +140,7 @@ function BottomNav({ screen, setScreen, T, accent, onBeforeNavigate, onVaiOggi }
 function AppInterno({ session }){
   const C = useAppCore(session);
   const [errorePersistenzaLocale, setErrorePersistenzaLocale] = useState(null);
+  const [importazioneCondivisa, setImportazioneCondivisa] = useState(null);
   useEffect(() => registraListenerPersistenzaLocale(setErrorePersistenzaLocale), []);
   const { calView, reportView, goPrevMonth, goNextMonth } = VistaCalendario({ C });
   const { modelliView, settingsView, dayModal, dbModal, salvaDisposizionePopup } = VistaModelli({ C });
@@ -386,7 +387,18 @@ function AppInterno({ session }){
         background:"rgba(0,0,0,0.75)",color:"#fff",padding:"6px 16px",
         borderRadius:20,fontSize:12,zIndex:9999,pointerEvents:"none"}}>{banner}</div>}
       <DialogoScarica T={T}/>
-      <RiceviDocumento T={T} accent={accent} store={store}/>
+      {importazioneCondivisa?.tipo==="rotazioni"&&(
+        <ImportaRotazioniCondivise T={T} accent={accent} file={importazioneCondivisa.file}
+          rotazioni={C.rotazioni}
+          onClose={()=>setImportazioneCondivisa(null)}
+          onImport={async(nuove)=>{
+            C.setRotazioni(prev=>[...prev,...nuove]);
+            return nuove.length;
+          }}/>
+      )}
+      <RiceviDocumento T={T} accent={accent} store={store}
+        sospeso={!!importazioneCondivisa}
+        onImportFile={setImportazioneCondivisa}/>
       {confermaCancellaEventiMese&&(()=>{
         // Scelta multipla di CALENDARI e TURNI (modelli) da eliminare nel mese
         // aperto. I turni elencati sono quelli realmente presenti nei calendari
@@ -920,7 +932,7 @@ function AppInterno({ session }){
           </div>
         </div>
       )}
-      {showImportaFotoDialog && (
+      {(showImportaFotoDialog || ["personale","stella"].includes(importazioneCondivisa?.tipo)) && (
         <ImportaFotoDialog T={T} accent={accent} dark={dark}
           modelliPersonali={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calPersonaleId)}
           modelliStella={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calStellaId)}
@@ -930,7 +942,9 @@ function AppInterno({ session }){
             .filter(i=>i.calendarId===calPersonaleId||i.calendarId===calStellaId)
             .map(i=>({...i, calName: store.calendars.find(c=>c.id===i.calendarId)?.name||""}))}
           year={year} month={month}
-          onClose={()=>setShowImportaFotoDialog(false)}
+          initialFile={importazioneCondivisa?.file}
+          initialTipo={importazioneCondivisa?.tipo}
+          onClose={()=>{setShowImportaFotoDialog(false);setImportazioneCondivisa(null);}}
           onConfirm={async(righeValide, tipoTabella)=>{
             const n = await importaEventiSingoli(righeValide, tipoTabella);
             return n;
@@ -939,11 +953,12 @@ function AppInterno({ session }){
             await delTuttiEventiImport(importId, calendarId);
           }}/>
       )}
-      {showImportaTurniJsonDialog && (
+      {(showImportaTurniJsonDialog || importazioneCondivisa?.tipo==="json") && (
         <ImportaTurniJsonDialog T={T} accent={accent} dark={dark}
           importsRecenti={importsRecenti.filter(i=>i.calendarId===calId)}
           year={year} month={month}
-          onClose={()=>setShowImportaTurniJsonDialog(false)}
+          initialFile={importazioneCondivisa?.tipo==="json" ? importazioneCondivisa.file : null}
+          onClose={()=>{setShowImportaTurniJsonDialog(false);setImportazioneCondivisa(null);}}
           onConfirm={async(righeJson)=>{
             const esito = await importaTurniPdfJson(righeJson);
             return esito;
