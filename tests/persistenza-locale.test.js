@@ -94,9 +94,9 @@ test("blocca le scritture quando manca uno snapshot locale valido e segnala l'er
     const esito = await gateway.from("events").insert({ id: "evento-senza-snapshot" });
     assert.equal(esito.error.code, "LOCAL_PERSISTENCE_REQUIRED");
     assert.equal(contatori.richieste, 0);
-    assert.equal(errori[errori.length - 1].chiave, "turnipm_cache_v1");
+    assert.equal(errori[errori.length - 1].chiave, "turnipm_locale_v1");
   } finally {
-    confermaPersistenzaLocale("turnipm_cache_v1");
+    confermaPersistenzaLocale("turnipm_locale_v1");
     rimuoviListener();
     if (descrittori) Object.defineProperty(globalThis, "localStorage", descrittori);
     else delete globalThis.localStorage;

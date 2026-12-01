@@ -1,5 +1,7 @@
     import { useState, useEffect, useRef, useMemo } from "react";
 import { eventiSoloNelSalvato, registraAllarmeDati, registraListenerAllarmiDati } from "./47-allarme-dati.js";
+import { elencoVersioniLocali, versioneLocale, aggiungiVersioneLocale, unisciVersioniRemote } from "./49-disposizioni-locali.js";
+import { CHIAVE_LOCALE, CHIAVE_CACHE_VECCHIA } from "./48-archivio-locale.js";
 import { supabase } from "./11-supabase";
 import { registraErrorePersistenzaLocale, confermaPersistenzaLocale, leggiErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from "./46-ripristino-backup.js";
@@ -1540,6 +1542,15 @@ export function useAppCore(session){
         impostaSorgenteLog("remoto");
         applicaSnapshotDalLocale({ aggiornaCalId: true, calIdPreferito: calIdDaCache });
         scriviEsitoImport({ ok:true, titolo:"Dati aggiornati da Supabase", messaggio:`Importati: ${nEventiNuovi} eventi, ${modelliMappati.length} modelli, ${calendars.length} calendari.` + (nEventiCache ? ` Prima sul telefono: ${nEventiCache} eventi.` : "") });
+        // Storico delle versioni della disposizione: esiste anche su Supabase, lo si porta in LOCALE.
+        try{
+          const { data: versSb, error: errVers } = await supabase.from("disposizione_auto").select("id,salvato_il,n_modelli,dati")
+            .eq("user_id", userId).order("salvato_il",{ascending:false}).limit(MAX_VERSIONI_AUTO);
+          if(!errVers && Array.isArray(versSb)){
+            const { aggiunte } = unisciVersioniRemote(versSb, MAX_VERSIONI_AUTO);
+            if(aggiunte>0){ setVersioniAutomatiche(elencoVersioniLocali()); registraAttivita("Importa da Supabase", `Storico disposizioni portato in locale: ${aggiunte} versioni.`, { chiave:"import-storico-disposizioni", supabase:"ok" }); }
+          }
+        }catch(e){ /* l'import principale e' gia' finito: lo storico resta com'e' */ }
         // Migrazione legacy: ogni scrittura e' accodata dopo il salvataggio
         // completo del contenuto importato nella cache locale.
         try{
@@ -3665,7 +3676,7 @@ export function useAppCore(session){
       const filtroAttivo = !!(backup._filtroPeriodo || backup._filtroCategorie);
       // CONTROLLO AUTOMATICO: i numeri vengono letti DAL FILE appena creato
       // e (senza filtri) confrontati con ciò che c'è ora nell'app.
-      const cacheFile = backup.localStorage?.["turnipm_cache_v1"]?.json || {};
+      const cacheFile = (backup.localStorage?.[CHIAVE_LOCALE] || backup.localStorage?.[CHIAVE_CACHE_VECCHIA])?.json || {};
       const contaEv = ev => Object.values(ev||{}).reduce((sum,calMap)=>
         sum + Object.values(calMap||{}).reduce((s2,arr)=>s2+(arr?.length||0), 0), 0);
       const nelFile = { E:contaEv(cacheFile.events), C:(cacheFile.calendars||[]).length, M:(cacheFile.modelli||[]).length, R:(cacheFile.rotazioni||[]).length };
@@ -6424,42 +6435,39 @@ const importsRecenti = useMemo(()=>{
       segnalaErroreSoloLog(`Salvataggio automatico saltato: modelli scesi da ${u.n} a ${d.voci.length}`, "Salvataggio automatico disposizione");
       return;
     }
+    // REGOLA 1: lo storico vive in LOCALE. Prima si salva qui; Supabase riceve solo una copia di backup.
+    const salvata = aggiungiVersioneLocale({ n_modelli:d.voci.length, dati:d }, MAX_VERSIONI_AUTO);
+    if(!salvata){ segnalaErroreSoloLog("Salvataggio locale dello storico non riuscito", "Salvataggio automatico disposizione"); return; }
+    ultimaAutoRef.current = { firma, n:d.voci.length, pronto:true };
+    try{ localStorage.setItem("turnipm_ultima_auto_disposizione_v1", JSON.stringify({ userId, firma, n:d.voci.length })); }catch(e){}
+    if(!backupAttivo) return;
     try{
       const { error } = await supabase.from("disposizione_auto").insert({ user_id:userId, n_modelli:d.voci.length, dati:d });
-      if(error){ segnalaErroreSoloLog(error, "Salvataggio automatico disposizione"); return; }
-      ultimaAutoRef.current = { firma, n:d.voci.length, pronto:true };
-      try{ localStorage.setItem("turnipm_ultima_auto_disposizione_v1", JSON.stringify({ userId, firma, n:d.voci.length })); }catch(e){}
-      // Potatura: si tengono solo le ultime MAX_VERSIONI_AUTO versioni.
+      if(error){ segnalaErroreSoloLog("backup non riuscito: "+(error.message||error), "Salvataggio automatico disposizione"); return; }
+      // Potatura della copia su Supabase: si tengono solo le ultime MAX_VERSIONI_AUTO versioni.
       const { data: vecchie } = await supabase.from("disposizione_auto").select("id")
         .eq("user_id",userId).order("salvato_il",{ascending:false}).range(MAX_VERSIONI_AUTO, MAX_VERSIONI_AUTO+200);
       if(vecchie && vecchie.length>0){
         await supabase.from("disposizione_auto").delete().eq("user_id",userId).in("id", vecchie.map(r=>r.id));
       }
-    }catch(e){ segnalaErroreSoloLog(e?.message||String(e), "Salvataggio automatico disposizione"); }
+    }catch(e){ segnalaErroreSoloLog("backup non riuscito: "+(e?.message||String(e)), "Salvataggio automatico disposizione"); }
   }
+  // L'elenco e il ripristino leggono SOLO dal locale.
   async function aggiornaVersioniAutomatiche(){
-    if(!userId) return [];
-    try{
-      const { data, error } = await supabase.from("disposizione_auto").select("id,salvato_il,n_modelli")
-        .eq("user_id",userId).order("salvato_il",{ascending:false}).limit(MAX_VERSIONI_AUTO);
-      if(error){ segnalaErroreSoloLog(error, "Elenco versioni automatiche"); return []; }
-      setVersioniAutomatiche(data||[]);
-      return data||[];
-    }catch(e){ segnalaErroreSoloLog(e?.message||String(e), "Elenco versioni automatiche"); return []; }
+    const lista = elencoVersioniLocali();
+    setVersioniAutomatiche(lista);
+    return lista;
   }
   // Ritorna una disposizione {voci,fasce,coloriExtra,salvato_il} pronta per
   // Normalizza / Ripristina, oppure null se non trovata.
   async function caricaVersioneAutomatica(id){
-    if(!userId || !id) return null;
-    try{
-      const { data, error } = await supabase.from("disposizione_auto").select("id,salvato_il,dati")
-        .eq("user_id",userId).eq("id",id).maybeSingle();
-      if(error || !data || !data.dati) return null;
-      return { ...data.dati, salvato_il:data.salvato_il };
-    }catch{ return null; }
+    if(!id) return null;
+    const v = versioneLocale(id);
+    if(!v || !v.dati) return null;
+    return { ...v.dati, salvato_il:v.salvato_il };
   }
   useEffect(()=>{
-    if(loading || !userId || !backupAttivo || !isInitialized.current || modelli.length===0) return;
+    if(loading || !userId || !isInitialized.current || modelli.length===0) return;
     if(timerAutoRef.current) clearTimeout(timerAutoRef.current);
     timerAutoRef.current = setTimeout(async()=>{
       if(!ultimaAutoRef.current.pronto){
@@ -6782,7 +6790,24 @@ const importsRecenti = useMemo(()=>{
       sundayColBackup = sorgente.sundayColor || null;
       holidayColBackup = sorgente.holidayColor || null;
     }
-    if(!sorgente) try{
+    // REGOLA 1: si legge prima dal LOCALE; Supabase solo se in locale non c'e' nulla.
+    if(!sorgente){
+      try{
+        const raw = localStorage.getItem("disposizioneModelliBackup");
+        if(raw){
+          const parsed = JSON.parse(raw);
+          if(parsed?.userId===userId && Array.isArray(parsed.voci) && parsed.voci.length>0){
+            vociBackup = parsed.voci;
+            fasceBackup = parsed.fasce||null;
+            coloriExtraBackup = parsed.coloriExtra||null;
+            sundayColBackup = parsed.sundayColor||null;
+            holidayColBackup = parsed.holidayColor||null;
+            gruppiBackup = Array.isArray(parsed.gruppi) ? parsed.gruppi : null;
+          }
+        }
+      }catch{}
+    }
+    if(!sorgente && !vociBackup) try{
       const { data, error } = await supabase.from("modelli_sortorder_backup")
         .select("*").eq("user_id", userId);
       if(error) throw error;

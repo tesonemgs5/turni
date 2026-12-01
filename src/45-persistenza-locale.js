@@ -1,4 +1,4 @@
-const CHIAVE_CACHE_APP = "turnipm_cache_v1";
+import { chiaveArchivioLocale } from "./48-archivio-locale.js";
 const erroriPersistenza = new Map();
 const ascoltatori = new Set();
 const METODI_SCRITTURA = new Set(["insert", "upsert", "update", "delete", "upload", "remove", "move", "copy"]);
@@ -66,7 +66,7 @@ function verificaSnapshotLocale() {
   if (erroriPersistenza.size > 0) return { ok: false, errore: erroriPersistenza.values().next().value };
   try {
     if (typeof localStorage === "undefined") throw new Error("localStorage non disponibile");
-    const raw = localStorage.getItem(CHIAVE_CACHE_APP);
+    const raw = localStorage.getItem(chiaveArchivioLocale());
     if (!raw) throw new Error("Snapshot locale dell'app assente");
     const snapshot = JSON.parse(raw);
     if (!snapshot || !Array.isArray(snapshot.calendars) || !snapshot.events || typeof snapshot.events !== "object") {
@@ -74,7 +74,7 @@ function verificaSnapshotLocale() {
     }
     return { ok: true };
   } catch (errore) {
-    registraErrorePersistenzaLocale(CHIAVE_CACHE_APP, errore);
+    registraErrorePersistenzaLocale(chiaveArchivioLocale(), errore);
     return { ok: false, errore: leggiErrorePersistenzaLocale() };
   }
 }

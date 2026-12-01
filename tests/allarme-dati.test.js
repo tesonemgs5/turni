@@ -34,9 +34,9 @@ test("registro e controllo all'avvio: segnala i turni persi, non quelli aggiunti
   memoria.clear();
   const salvati = eventi(["2026-12-01", "FU", ev("a")], ["2026-12-03", "FU", ev("b")]);
   m.aggiornaRegistroEventi(salvati);
-  memoria.set("turnipm_cache_v1", JSON.stringify({ events: eventi(["2026-12-01", "FU", ev("a")], ["2026-12-09", "FU", ev("nuovo")]) }));
+  memoria.set("turnipm_locale_v1", JSON.stringify({ events: eventi(["2026-12-01", "FU", ev("a")], ["2026-12-09", "FU", ev("nuovo")]) }));
   assert.deepEqual(m.controlloAvvio().map(x => x.id), ["b"]);
-  memoria.set("turnipm_cache_v1", JSON.stringify({ events: salvati }));
+  memoria.set("turnipm_locale_v1", JSON.stringify({ events: salvati }));
   assert.deepEqual(m.controlloAvvio(), []);
 });
 

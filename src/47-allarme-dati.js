@@ -10,7 +10,7 @@
 //  3) «invisibili»: il salvataggio locale contiene turni che l'app non ha in memoria (non si vedono).
 // ═══════════════════════════════════════════════════════════════
 
-const CHIAVE_CACHE = "turnipm_cache_v1";
+import { chiaveArchivioLocale } from "./48-archivio-locale.js";
 const CHIAVE_REGISTRO = "turnipm_registro_eventi_v1";
 const CHIAVE_ALLARMI = "turnipm_allarmi_dati_v1";
 const CHIAVE_CONFERMATI = "turnipm_allarmi_dati_confermati_v1";
@@ -78,7 +78,7 @@ export function aggiornaRegistroEventi(events) {
 export function controlloAvvio() {
   try {
     const d = deposito(); if (!d) return [];
-    const rawReg = d.getItem(CHIAVE_REGISTRO); const rawCache = d.getItem(CHIAVE_CACHE);
+    const rawReg = d.getItem(CHIAVE_REGISTRO); const rawCache = d.getItem(chiaveArchivioLocale());
     if (!rawReg || !rawCache) return [];
     const registro = JSON.parse(rawReg); const cache = JSON.parse(rawCache);
     if (!Array.isArray(registro) || !cache || typeof cache !== "object") return [];

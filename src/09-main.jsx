@@ -8,9 +8,14 @@ import { registerSW } from 'virtual:pwa-register'
 import AvvisoAggiornamento from './12-avviso-aggiornamento.jsx'
 import { attivaMaiuscoloGlobale } from './24-maiuscolo.js'
 import { SUPABASE_CONFIGURATO, CHIAVE_MODALITA_LOCALE, CHIAVE_ULTIMO_UTENTE } from './42-regola-supabase.js'
+import { chiaveArchivioLocale, chiediArchivioPermanente } from './48-archivio-locale.js'
 
 // Tutto cio' che si digita nei campi di testo diventa MAIUSCOLO (esclusi password, email, indirizzi, numeri, date, orari).
 attivaMaiuscoloGlobale()
+// REGOLA 1: i dati sono in locale. Si sposta la vecchia cache nell'archivio locale (una volta, in modo sicuro)
+// e si chiede di non cancellarli mai per liberare spazio.
+chiaveArchivioLocale()
+chiediArchivioPermanente()
 
 // Registra il service worker SOLO quando l'app gira in un vero browser
 // (versione PWA su web/telefono). Dentro Electron l'app è già interamente

@@ -1,3 +1,4 @@
+import { chiaveArchivioLocale, normalizzaChiaveArchivio } from "./48-archivio-locale.js";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati } from "./47-allarme-dati.js";
@@ -598,7 +599,7 @@ export function isFestivo(dateKey, nationalHolsEnabled = true, extraHols = []) {
 // LOCALSTORAGE — cache locale (calendari/eventi/modelli/impostazioni)
 // ─────────────────────────────────────────────────────────────────────
 
-const LS_CACHE_KEY = "turnipm_cache_v1";
+// I dati dell'app stanno nell'archivio locale (vedi 48-archivio-locale.js): turnipm_locale_v1.
 
 export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}) {
   try {
@@ -614,7 +615,7 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     // questo il bug che causava il ritorno dei festivi/colori di default
     // al primo render, ad ogni piccola modifica successiva al calendario.
     let precedente = {};
-    const raw = localStorage.getItem(LS_CACHE_KEY);
+    const raw = localStorage.getItem(chiaveArchivioLocale());
     if (raw) {
       precedente = JSON.parse(raw);
       if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) {
@@ -635,12 +636,12 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     // Il Log nasce da qui, nel momento in cui il dato viene salvato in locale:
     // si registra solo ciò che è davvero cambiato rispetto alla cache precedente.
     registraDifferenzeLocali(precedente, { events: payload.events, calendars: payload.calendars, modelli: payload.modelli });
-    localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
-    confermaPersistenzaLocale(LS_CACHE_KEY);
+    localStorage.setItem(chiaveArchivioLocale(), JSON.stringify(payload));
+    confermaPersistenzaLocale(chiaveArchivioLocale());
     aggiornaRegistroEventi(payload.events); // registro dell'ultimo salvataggio riuscito (controllo all'avvio)
     return true;
   } catch (e) {
-    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
+    registraErrorePersistenzaLocale(chiaveArchivioLocale(), e);
     console.warn("saveToLocalStorage fallito:", e);
     return false;
   }
@@ -648,13 +649,13 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
 
 export function loadFromLocalStorage() {
   try {
-    const raw = localStorage.getItem(LS_CACHE_KEY);
+    const raw = localStorage.getItem(chiaveArchivioLocale());
     if (!raw) return null;
     const dati = JSON.parse(raw);
     if (!dati || typeof dati !== "object" || Array.isArray(dati)) throw new Error("Cache locale non valida.");
     return dati;
   } catch (e) {
-    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
+    registraErrorePersistenzaLocale(chiaveArchivioLocale(), e);
     return null;
   }
 }
@@ -705,15 +706,15 @@ export function diffExtraHolsInOps(vecchia, nuova) {
 export function saveExtraHolsLocale(extraHols) {
   try {
     let precedente = {};
-    const raw = localStorage.getItem(LS_CACHE_KEY);
+    const raw = localStorage.getItem(chiaveArchivioLocale());
     if (raw) {
       precedente = JSON.parse(raw);
       if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) throw new Error("Cache locale non valida.");
     }
-    localStorage.setItem(LS_CACHE_KEY, JSON.stringify({ ...precedente, extraHols, _savedAt: Date.now() }));
-    confermaPersistenzaLocale(LS_CACHE_KEY);
+    localStorage.setItem(chiaveArchivioLocale(), JSON.stringify({ ...precedente, extraHols, _savedAt: Date.now() }));
+    confermaPersistenzaLocale(chiaveArchivioLocale());
     return true;
-  } catch (e) { registraErrorePersistenzaLocale(LS_CACHE_KEY, e); console.warn("saveExtraHolsLocale fallito:", e); return false; }
+  } catch (e) { registraErrorePersistenzaLocale(chiaveArchivioLocale(), e); console.warn("saveExtraHolsLocale fallito:", e); return false; }
 }
 // EXTRAHOLS_OPS>>
 
@@ -728,7 +729,7 @@ export function saveExtraHolsLocale(extraHols) {
 export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs, reports }) {
   try {
     let precedente = {};
-    const raw = localStorage.getItem(LS_CACHE_KEY);
+    const raw = localStorage.getItem(chiaveArchivioLocale());
     if (raw) {
       precedente = JSON.parse(raw);
       if (!precedente || typeof precedente !== "object" || Array.isArray(precedente)) throw new Error("Cache locale non valida.");
@@ -745,11 +746,11 @@ export function saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocom
       ...(reports !== undefined ? { reports } : {}),
       _savedAt: Date.now(),
     };
-    localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
-    confermaPersistenzaLocale(LS_CACHE_KEY);
+    localStorage.setItem(chiaveArchivioLocale(), JSON.stringify(payload));
+    confermaPersistenzaLocale(chiaveArchivioLocale());
     return true;
   } catch (e) {
-    registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
+    registraErrorePersistenzaLocale(chiaveArchivioLocale(), e);
     console.warn("saveDatiSessioneLocale fallito:", e);
     return false;
   }
@@ -837,6 +838,7 @@ export function esportaBackupLocaleCompleto({ dataInizio = "", dataFine = "", ca
     }
   }
 
+  const chiaveDatiApp = chiaveArchivioLocale();
   const chiavi = {};
   let nChiavi = 0;
   try {
@@ -857,7 +859,7 @@ export function esportaBackupLocaleCompleto({ dataInizio = "", dataFine = "", ca
       let valoreJson = undefined;
       try { valoreJson = JSON.parse(valoreGrezzo); } catch { /* non è JSON: resta solo grezzo, va bene comunque */ }
 
-      if (k === LS_CACHE_KEY && valoreJson && typeof valoreJson === "object") {
+      if (k === chiaveDatiApp && valoreJson && typeof valoreJson === "object") {
         let cacheRisultante = valoreJson;
 
         if (filtraPerData) {
@@ -942,7 +944,7 @@ export function importaBackupLocaleCompleto(backup) {
       // giro di JSON.parse/stringify che potrebbe alterare formattazione
       // o precisione numerica di casi limite.
       const valore = (voce && typeof voce === "object" && "grezzo" in voce) ? voce.grezzo : JSON.stringify(voce);
-      localStorage.setItem(k, valore);
+      localStorage.setItem(normalizzaChiaveArchivio(k), valore);
       risultato.chiaviScritte++;
     } catch (e) {
       risultato.errori.push({ chiave: k, errore: String(e && e.message || e) });
@@ -966,7 +968,7 @@ export function importaBackupLocaleCompleto(backup) {
 // funzioni dedicate.
 export function clearLocalStorageCache() {
   try {
-    localStorage.removeItem(LS_CACHE_KEY);
+    localStorage.removeItem(chiaveArchivioLocale());
   } catch (e) {
     console.warn("clearLocalStorageCache fallito:", e);
   }
