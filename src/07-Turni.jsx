@@ -165,7 +165,7 @@ Regole: una riga per ogni turno. "data" in formato YYYY-MM-DD. "titolo" esattame
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:600,
       display:"flex",alignItems:"center",justifyContent:"center",padding:16}}
-      onClick={onClose}>
+      onClick={step==="resoconti" ? undefined : onClose}>
       <div style={{background:T.surface,borderRadius:16,width:"100%",maxWidth:400,
         maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.3)"}}
         onClick={e=>e.stopPropagation()}>
@@ -501,7 +501,7 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, attesaPopup=false}){
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, attesaPopup=false, chiuso=false, onAttivita}){
   const [step, setStep] = useState("scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
   const [tipoTabella, setTipoTabella] = useState(null); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
@@ -522,6 +522,12 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   // Un resoconto per ogni lettore (testo PDF, Tesseract, Paddle), mostrati uno alla volta.
   const [resoconti, setResoconti] = useState([]);
   const [indiceResoconto, setIndiceResoconto] = useState(0);
+  // Esito dell'eliminazione di un'importazione (il tasto rosso deve dare un segno visibile).
+  const [messaggioElimina, setMessaggioElimina] = useState("");
+  // Avvisa l'app finche' c'e' lavoro o resoconti da mostrare: il dialogo non viene smontato.
+  const inAttivita = step==="ocr" || step==="lettura-pdf" || step==="resoconti";
+  useEffect(()=>{ onAttivita?.(inAttivita); }, [inAttivita]);
+  useEffect(()=>()=>{ onAttivita?.(false); }, []);
   // Doppio controllo del PDF COT: null | { stato:"ok" } | { stato:"diverso"|"nonverificato", differenze, motivo, turni }
   const [verificaCot, setVerificaCot] = useState(null);
   // Dettaglio dell'ultima importazione; i turni OCR senza modello sono esclusi
@@ -1169,6 +1175,7 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
   }
   // L'esito aspetta che l'utente chiuda i popup precedenti (errori in coda).
   if((step==="riepilogo"||step==="resoconti") && attesaPopup) return null;
+  if(chiuso && step!=="resoconti") return null;
 
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:700,
@@ -1192,6 +1199,9 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
 
         <div style={{flex:1,overflowY:"auto",padding:16}}>
 
+          {messaggioElimina&&(
+            <div style={{background:"#f1f5f9",border:"1px solid #cbd5e1",borderRadius:10,padding:"8px 12px",marginBottom:10,fontSize:13,fontWeight:800,color:"#000"}}>{messaggioElimina}</div>
+          )}
           {step==="scegli-tipo"&&(
             <div>
               <div style={{fontSize:13,color:"#1a1a1a",fontWeight:700,marginBottom:14}}>
@@ -1237,7 +1247,18 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
                 return (
                   <ConfermaEliminazione T={T}
                     testo={`Eliminare tutti i ${imp.count} eventi di questa importazione (dal ${fmtDataIT(imp.minDate)} al ${fmtDataIT(imp.maxDate)})?`}
-                    onConferma={()=>{setConfermaEliminaImportId(null);onDeleteImport(imp.importId, imp.calendarId);}}
+                    onConferma={async()=>{
+                      setConfermaEliminaImportId(null);
+                      setMessaggioElimina("⏳ Eliminazione in corso…");
+                      try{
+                        const n = await onDeleteImport(imp.importId, imp.calendarId);
+                        setMessaggioElimina(`✅ Eliminati ${typeof n==="number" ? n : imp.count} eventi dal calendario`);
+                      }catch(errElimina){
+                        segnalaErroreSoloLog(errElimina, "Eliminazione importazione");
+                        setMessaggioElimina("⚠️ Eliminazione non riuscita: vedi il Log");
+                      }
+                      setTimeout(()=>setMessaggioElimina(""), 6000);
+                    }}
                     onAnnulla={()=>setConfermaEliminaImportId(null)}/>
                 );
               })()}
@@ -1396,13 +1417,14 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
                 {!r.errore&&r.trovati===0&&<div style={{fontSize:13,color:"#92400e",fontWeight:700,marginBottom:8}}>Non ha letto nessun turno.</div>}
                 <div style={{fontSize:14,color:"#000",lineHeight:1.7,marginBottom:10}}>
                   Turni trovati: <strong>{r.trovati}</strong><br/>
-                  Aggiunti al calendario: <strong>{r.aggiunti.length}</strong><br/>
-                  Già presenti, non riscritti: <strong>{r.invariati.length}</strong>
+                  ✅ Aggiunti al calendario: <strong>{r.aggiunti.length}</strong><br/>
+                  ⏸️ Non aggiunti perché già presenti: <strong>{r.invariati.length}</strong><br/>
+                  ⚠️ Non aggiunti perché non riconosciuti: <strong>{r.nonRiconosciuti.length}</strong>
                 </div>
                 <ElencoGiorni titolo="✅ Aggiunti" lista={r.aggiunti} aperto/>
-                <ElencoGiorni titolo="⏸️ Già presenti" lista={r.invariati}/>
-                <ElencoGiorni titolo="⚠️ Non riconosciuti" lista={r.nonRiconosciuti}/>
-                <ElencoGiorni titolo="📋 Tutti i turni trovati" lista={r.trovatiElenco}/>
+                <ElencoGiorni titolo="⏸️ Non aggiunti: già presenti nel calendario" lista={r.invariati} aperto/>
+                <ElencoGiorni titolo="⚠️ Non aggiunti: non riconosciuti" lista={r.nonRiconosciuti} aperto/>
+                <ElencoGiorni titolo="📋 Tutti i turni trovati da questo lettore" lista={r.trovatiElenco}/>
               </div>
             );
           })()}
@@ -1590,7 +1612,7 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
         </div>
 
         <div style={{display:"flex",gap:8,padding:16,borderTop:`1px solid ${T.border}`}}>
-          <button onClick={step==="resoconti" ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else onClose(); } : onClose} disabled={step==="ocr"||step==="lettura-pdf"}
+          <button onClick={step==="resoconti" ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else { setStep("scegli-tipo"); setResoconti([]); setIndiceResoconto(0); onClose(); } } : onClose} disabled={step==="ocr"||step==="lettura-pdf"}
             style={{flex:1,background:T.s2,border:`1px solid ${T.border}`,borderRadius:10,
               color:"#444444",padding:"10px 0",cursor:step==="ocr"||step==="lettura-pdf"?"not-allowed":"pointer",
               opacity:step==="ocr"||step==="lettura-pdf"?0.55:1,fontWeight:700,fontSize:12}}>

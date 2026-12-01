@@ -101,12 +101,18 @@ export function useAppCore(session){
 // ═══════════════════════════════════════════════════════════════
   const [store, setStoreRaw] = useState(INIT);
   const storeRef = useRef(INIT);
+  // Ultimo valore consegnato a React: molti punti del codice scrivono storeRef.current
+  // PRIMA di chiamare setStore con lo stesso oggetto. Senza questo secondo ref il confronto
+  // sotto scambiava quel caso per "nessuna modifica" e la schermata non si aggiornava
+  // (es. eventi eliminati ma ancora visibili finche' non si aggiornava a mano).
+  const storeReactRef = useRef(INIT);
   function setStore(valoreONuovoValore) {
     const precedente = storeRef.current;
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(precedente) : valoreONuovoValore;
-    if(nuovo===precedente) return;
+    if(nuovo===precedente && nuovo===storeReactRef.current) return;
     if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ store:nuovo })) return;
     storeRef.current = nuovo;
+    storeReactRef.current = nuovo;
     setStoreRaw(nuovo);
     registraModificaLocale();
   }
@@ -118,7 +124,7 @@ export function useAppCore(session){
   // di un giro, non trovare il figlio già creato in una modifica
   // precedente e crearne un secondo doppione invece di aggiornare quello
   // già presente. Stesso pattern già usato per modelliRef qui sotto.
-  useEffect(()=>{ storeRef.current = store; }, [store]);
+  useEffect(()=>{ storeRef.current = store; storeReactRef.current = store; }, [store]);
   // Documenti allegati agli eventi: pulizia dei scaduti (24 ore dall'allegato o 4 mesi dopo la data evento) e degli orfani da tempo.
   // Parte all'avvio e ogni volta che l'app torna in primo piano.
   useEffect(()=>{
@@ -765,6 +771,8 @@ export function useAppCore(session){
   const [showApplyRotDialog, setShowApplyRotDialog] = useState(null);
   const [showDeleteRotEvtDialog, setShowDeleteRotEvtDialog] = useState(null);
   const [showImportaFotoDialog, setShowImportaFotoDialog] = useState(false);
+  // Vero finche' la lettura PDF/foto lavora o ha resoconti da mostrare: il dialogo resta vivo anche se lo si chiude.
+  const [importFotoAttivo, setImportFotoAttivo] = useState(false);
   const [showImportaTurniJsonDialog, setShowImportaTurniJsonDialog] = useState(false);
   const [showModelloPicker, setShowModelloPicker] = useState(false);
   const [quickModeModello, setQuickModeModello] = useState(null);
@@ -7591,7 +7599,7 @@ const importsRecenti = useMemo(()=>{
 
   async function delTuttiEventiImport(importId, cId){
     const idsLocali = [];
-    for(const calMap of Object.values(store.events||{}))
+    for(const calMap of Object.values((storeRef.current||store).events||{}))
       for(const lista of Object.values(calMap||{}))
         for(const e of (lista||[])) if(e.importId===importId) idsLocali.push(e.id);
     await eliminaEventiLocalFirst({
@@ -7607,6 +7615,7 @@ const importsRecenti = useMemo(()=>{
         return ns;
       },
     });
+    return idsLocali.length;
   }
 
   async function importaEventiSingoli(righe, tipoTabella=null){
@@ -7642,7 +7651,9 @@ const importsRecenti = useMemo(()=>{
       const mod = modelli.find(m=>m.id===r.modelloId);
       if(!mod){ dettaglio.errori.push({ data:r.dateKey, titolo:"modello non trovato" }); continue; }
       // Se il giorno ha già un evento con lo stesso modello: non modificato.
-      const eventiEsistenti = store.events?.[r.dateKey]?.[calDest] || [];
+      // Si legge lo stato AGGIORNATO (non la copia della schermata): i tre lettori importano uno dopo l'altro
+      // e il secondo deve vedere cio' che ha appena scritto il primo.
+      const eventiEsistenti = (storeRef.current||store).events?.[r.dateKey]?.[calDest] || [];
       if(eventiEsistenti.some(ev => ev.modelloId === r.modelloId)){
         dettaglio.invariati.push({ data:r.dateKey, titolo: mod.titolo||mod.label||"" });
         continue;
@@ -9199,6 +9210,8 @@ const importsRecenti = useMemo(()=>{
     setShowDeleteRotEvtDialog,
     showImportaFotoDialog,
     setShowImportaFotoDialog,
+    importFotoAttivo,
+    setImportFotoAttivo,
     showImportaTurniJsonDialog,
     setShowImportaTurniJsonDialog,
     showModelloPicker,
