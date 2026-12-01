@@ -68,6 +68,21 @@ export function marcaDispositivoInModifica(modificatoIl = new Date().toISOString
   return stato;
 }
 
+export function aggiornaRevisioneBaseLocale(revisione) {
+  const revNum = Number(revisione);
+  if (!Number.isFinite(revNum)) return null;
+  const attuale = leggiStatoModificaDispositivo();
+  if (!attuale) return null;
+  const stato = { ...attuale, revisioneBase: revNum };
+  modificaMemoria = stato;
+  try {
+    localStorage.setItem(CHIAVE_MODIFICA, JSON.stringify(stato));
+  } catch (e) {
+    console.warn("Impossibile aggiornare la revisione base locale:", e);
+  }
+  return stato;
+}
+
 export function autorizzaRicezioneSupabase() {
   modificaMemoria = null;
   try {

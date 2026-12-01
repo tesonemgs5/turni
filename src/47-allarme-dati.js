@@ -13,9 +13,11 @@
 const CHIAVE_CACHE = "turnipm_cache_v1";
 const CHIAVE_REGISTRO = "turnipm_registro_eventi_v1";
 const CHIAVE_ALLARMI = "turnipm_allarmi_dati_v1";
+const CHIAVE_CONFERMATI = "turnipm_allarmi_dati_confermati_v1";
 // Un'azione dell'utente (tocco, tasto) vale come «richiesta» per le modifiche nei 20 secondi dopo.
 export const FINESTRA_INTERAZIONE_MS = 20000;
 const MAX_RIGHE_ALLARME = 60;
+const MAX_CONFERMATI = 100;
 
 let ultimaInterazione = 0;
 const ascoltatori = new Set();
@@ -98,6 +100,21 @@ export function leggiAllarmiDati() {
   } catch { return []; }
 }
 function scriviAllarmi(lista) { try { const d = deposito(); if (d) d.setItem(CHIAVE_ALLARMI, JSON.stringify(lista)); } catch { /* nessuna azione */ } }
+function leggiConfermati() {
+  try {
+    const d = deposito(); const v = d ? JSON.parse(d.getItem(CHIAVE_CONFERMATI) || "[]") : [];
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+function segnaChiaveConfermata(chiave) {
+  if (!chiave) return;
+  try {
+    const d = deposito(); if (!d) return;
+    const lista = leggiConfermati().filter(c => c !== chiave);
+    lista.push(chiave);
+    d.setItem(CHIAVE_CONFERMATI, JSON.stringify(lista.slice(-MAX_CONFERMATI)));
+  } catch { /* nessuna azione */ }
+}
 function notifica() { const lista = leggiAllarmiDati(); ascoltatori.forEach(a => { try { a(lista); } catch { /* ascoltatore rotto */ } }); }
 
 export function registraListenerAllarmiDati(ascoltatore) {
@@ -117,7 +134,7 @@ export function registraAllarmeDati({ tipo, motivo = "", contesto = "", scompars
   if (!scomparsi.length) return null;
   const chiave = `${tipo}|${scomparsi.map(s => s.id).sort().join(",")}`;
   const esistenti = leggiAllarmiDati();
-  if (esistenti.some(a => a.chiave === chiave)) return null;
+  if (esistenti.some(a => a.chiave === chiave) || leggiConfermati().includes(chiave)) return null;
   const ordinati = [...scomparsi].sort((a, b) => String(a.dk).localeCompare(String(b.dk)));
   const allarme = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, chiave, tipo,
@@ -131,7 +148,7 @@ export function registraAllarmeDati({ tipo, motivo = "", contesto = "", scompars
 }
 
 export function confermaAllarmeDati(id) {
-  scriviAllarmi(leggiAllarmiDati().filter(a => a.id !== id));
+  const tutti = leggiAllarmiDati(); const trovato = tutti.find(a => a.id === id); if (trovato?.chiave) segnaChiaveConfermata(trovato.chiave); scriviAllarmi(tutti.filter(a => a.id !== id));
   notifica();
 }
 

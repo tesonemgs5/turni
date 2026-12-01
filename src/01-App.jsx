@@ -144,6 +144,7 @@ function AppInterno({ session }){
   const [importazioneCondivisa, setImportazioneCondivisa] = useState(null);
   useEffect(() => registraListenerPersistenzaLocale(setErrorePersistenzaLocale), []);
   const [allarmiDati, setAllarmiDati] = useState([]);
+  const [dettagliAllarmeDati, setDettagliAllarmeDati] = useState(false);
   useEffect(() => registraListenerAllarmiDati(setAllarmiDati), []);
   const { calView, reportView, goPrevMonth, goNextMonth } = VistaCalendario({ C });
   const { modelliView, settingsView, dayModal, dbModal, salvaDisposizionePopup } = VistaModelli({ C });
@@ -229,41 +230,6 @@ function AppInterno({ session }){
     <div style={{display:"flex",flexDirection:"column",height:"100dvh",background:T.bg,
       fontFamily:"system-ui,sans-serif",maxWidth:480,margin:"0 auto",overflow:"hidden"}}
       onClick={()=>pal&&setPal(null)}>
-      {allarmiDati.length>0 && (()=>{
-        const a = allarmiDati[0];
-        return (
-          <div role="alertdialog" aria-modal="true" style={{position:"fixed",inset:0,zIndex:200000,background:"#7f1d1d",
-            display:"flex",alignItems:"center",justifyContent:"center",padding:14}}>
-            <div style={{background:"#fff",color:"#000",borderRadius:16,width:"100%",maxWidth:440,maxHeight:"92dvh",overflowY:"auto",
-              padding:18,border:"6px solid #dc2626"}}>
-              <div style={{fontSize:42,textAlign:"center",lineHeight:1}}>🚨</div>
-              <div style={{fontSize:22,fontWeight:900,color:"#b91c1c",textAlign:"center",margin:"8px 0 10px"}}>
-                DATI SCOMPARSI DAL TELEFONO
-              </div>
-              <div style={{fontSize:15,fontWeight:700,marginBottom:8}}>{a.descrizione}</div>
-              <div style={{fontSize:13,marginBottom:4}}>
-                <strong>Turni coinvolti: {a.totale}</strong>
-                {a.motivo ? <> · {a.motivo}</> : null}
-              </div>
-              <div style={{fontSize:12,color:"#444",marginBottom:8}}>
-                Quando: {new Date(a.ts).toLocaleString("it-IT")}{a.contesto ? ` · Operazione: ${a.contesto}` : ""}
-              </div>
-              <div style={{background:"#fef2f2",border:"1px solid #fecaca",borderRadius:10,padding:"8px 10px",maxHeight:220,overflowY:"auto",fontSize:13}}>
-                {a.righe.map((r,i)=><div key={i} style={{padding:"2px 0"}}>{r}</div>)}
-                {a.totale>a.righe.length && <div style={{padding:"4px 0",fontWeight:700}}>…e altri {a.totale-a.righe.length}</div>}
-              </div>
-              <div style={{fontSize:12,color:"#444",margin:"10px 0"}}>
-                L'avviso è stato scritto anche nel Log (Impostazioni → Log). Mandalo a Claude per trovare la causa.
-                {allarmiDati.length>1 ? ` Ci sono altri ${allarmiDati.length-1} avvisi dopo questo.` : ""}
-              </div>
-              <button type="button" onClick={()=>confermaAllarmeDati(a.id)}
-                style={{width:"100%",background:"#dc2626",color:"#fff",border:"none",borderRadius:12,padding:14,fontSize:16,fontWeight:900}}>
-                HO CAPITO
-              </button>
-            </div>
-          </div>
-        );
-      })()}
       {codaErrori.length>0 && (()=>{
         if(codaErrori.length===1){
           // Un solo errore: schermata semplice, con la checkbox di
@@ -376,6 +342,40 @@ function AppInterno({ session }){
           <span style={{cursor:"pointer",opacity:0.8}}>✕</span>
         </div>
       )}
+      {allarmiDati.length>0 && (()=>{
+        const a = allarmiDati[0];
+        return (
+          <div role="status" style={{flexShrink:0,background:"#991b1b",color:"#fff",padding:"8px 12px",
+            borderBottom:"2px solid #dc2626",fontSize:12,zIndex:100}}>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <span style={{flex:1,fontWeight:800,lineHeight:1.3}}>
+                🚨 Turni mancanti in locale ({a.totale}){a.motivo ? ` · ${a.motivo}` : ""}
+              </span>
+              <button type="button" onClick={()=>setDettagliAllarmeDati(v=>!v)}
+                style={{background:"rgba(255,255,255,0.18)",color:"#fff",border:"none",borderRadius:6,
+                  padding:"4px 8px",fontSize:11,fontWeight:700,cursor:"pointer"}}>
+                {dettagliAllarmeDati ? "Nascondi" : "Dettagli"}
+              </button>
+              <button type="button" onClick={()=>{ setDettagliAllarmeDati(false); confermaAllarmeDati(a.id); }}
+                style={{background:"#fff",color:"#991b1b",border:"none",borderRadius:6,
+                  padding:"4px 10px",fontSize:11,fontWeight:900,cursor:"pointer"}}>
+                Chiudi
+              </button>
+            </div>
+            {dettagliAllarmeDati && (
+              <div style={{marginTop:6,background:"#fff",color:"#000",borderRadius:8,padding:"8px 10px",maxHeight:180,overflowY:"auto"}}>
+                <div style={{fontWeight:700,marginBottom:4}}>{a.descrizione}</div>
+                <div style={{fontSize:11,color:"#444",marginBottom:6}}>
+                  {new Date(a.ts).toLocaleString("it-IT")}{a.contesto ? ` · ${a.contesto}` : ""}
+                  {allarmiDati.length>1 ? ` · (+${allarmiDati.length-1} altri)` : ""}
+                </div>
+                {a.righe.map((r,i)=><div key={i} style={{padding:"1px 0",fontSize:12}}>{r}</div>)}
+                {a.totale>a.righe.length && <div style={{padding:"2px 0",fontWeight:700}}>…e altri {a.totale-a.righe.length}</div>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       <div style={{flex:1,overflow:"hidden",display:"flex",flexDirection:"column",paddingBottom:NAV_HEIGHT_CSS}}>
         {screen==="cal"      && calView}
         {screen==="report"   && reportView}

@@ -52,6 +52,8 @@ test("allarmi: restano finche' non confermati e non si ripetono", () => {
   m.confermaAllarmeDati(a1.id);
   assert.equal(m.leggiAllarmiDati().length, 0);
   assert.ok(visti.includes(1) && visti.at(-1) === 0);
+  assert.equal(m.registraAllarmeDati({ tipo: "scomparsi", scomparsi: sc }), null);
+  assert.ok(m.registraAllarmeDati({ tipo: "scomparsi", scomparsi: [{ id: "b", dk: "2026-12-03", label: "FU" }] }));
   smetti();
 });
 

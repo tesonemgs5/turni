@@ -1,5 +1,5 @@
     import { useState, useEffect, useRef, useMemo } from "react";
-import { eventiSoloNelSalvato, registraAllarmeDati } from "./47-allarme-dati.js";
+import { eventiSoloNelSalvato, registraAllarmeDati, registraListenerAllarmiDati } from "./47-allarme-dati.js";
 import { supabase } from "./11-supabase";
 import { registraErrorePersistenzaLocale, confermaPersistenzaLocale, leggiErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from "./46-ripristino-backup.js";
@@ -17,7 +17,7 @@ import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaPianoIncentivanteRiposi } from "./43-collegamenti-pi";
-import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri, haPassaggioRuoloConfermato } from "./44-id-dispositivo";
+import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, aggiornaRevisioneBaseLocale, righeModificateDaAltri, haPassaggioRuoloConfermato } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
   FASCE_AUTOMATICHE_DEFAULT, FESTIVITA_DEFAULT_ATTIVE, MONTHS, NOMI_GIORNI_IT, PALETTE, COLORE_H24,
@@ -83,7 +83,7 @@ export function useAppCore(session){
   const applicandoSnapshotLocale = useRef(false);
   const [dispositivoInModifica, setDispositivoInModifica] = useState(()=>!!leggiStatoModificaDispositivo());
   function registraModificaLocale() {
-    if (!isInitialized.current) return;
+    if (!isInitialized.current || applicandoSnapshotLocale.current) return;
     let cursoreBase = null;
     let revisioneBase = null;
     try { cursoreBase = localStorage.getItem("turnipm_sync_cursore"); } catch (e) {}
@@ -126,6 +126,18 @@ export function useAppCore(session){
   // precedente e crearne un secondo doppione invece di aggiornare quello
   // già presente. Stesso pattern già usato per modelliRef qui sotto.
   useEffect(()=>{ storeRef.current = store; storeReactRef.current = store; }, [store]);
+  const allarmiLoggatiRef = useRef(new Set());
+  useEffect(()=>registraListenerAllarmiDati(lista=>{
+    for(const a of (lista||[])){
+      if(!a?.id || allarmiLoggatiRef.current.has(a.id)) continue;
+      allarmiLoggatiRef.current.add(a.id);
+      try{
+        registraAttivita("Allarme dati locali", `${a.descrizione} (${a.totale} turni${a.motivo ? " · "+a.motivo : ""})`, {
+          chiave:`allarme-dati-${a.id}`, supabase:"n/a", dettagli:a.righe||[],
+        });
+      }catch(e){}
+    }
+  }), []);
   // ALLARME «invisibili»: turni presenti nel salvataggio locale ma non in memoria (quindi non si vedono).
   // Controllo solo locale (mai Supabase), 2,5 s dopo ogni cambiamento dei turni.
   useEffect(()=>{
@@ -449,6 +461,88 @@ export function useAppCore(session){
     );
   }
 
+  // Unico punto con cui i dati salvati in locale (localStorage) aggiornano lo stato React dell'app.
+  // Supabase non scrive mai direttamente nello stato React: scrive solo in locale, poi l'app rilegge da qui.
+  function applicaSnapshotDalLocale(opzioni={}){
+    const cached = loadFromLocalStorage();
+    if(!cached) return false;
+    applicandoSnapshotLocale.current = true;
+    try{
+      const prev = storeRef.current || INIT;
+      const nextStore = {
+        ...prev,
+        calendars: Array.isArray(cached.calendars) ? cached.calendars : prev.calendars,
+        events: cached.events || {},
+        theme: cached.theme ?? prev.theme,
+        extraHols: cached.extraHols ?? prev.extraHols,
+        reports: cached.reports ?? prev.reports,
+        reportSettings: cached.reportSettings ?? prev.reportSettings,
+        fasceAutomatiche: cached.fasceAutomatiche ?? prev.fasceAutomatiche,
+        sundayColor: cached.sundayColor ?? prev.sundayColor,
+        holidayColor: cached.holidayColor ?? prev.holidayColor,
+        nationalHolsEnabled: cached.nationalHolsEnabled ?? prev.nationalHolsEnabled,
+        calEventRows: cached.calEventRows ?? prev.calEventRows,
+        calRow1Field: cached.calRow1Field ?? prev.calRow1Field,
+        calRow2Field: cached.calRow2Field ?? prev.calRow2Field,
+      };
+      storeRef.current = nextStore;
+      storeReactRef.current = nextStore;
+      setStoreRaw(nextStore);
+      if(Array.isArray(cached.modelli)){
+        const puliti = cached.modelli.filter(Boolean);
+        modelliRef.current = puliti;
+        setModelliRaw(puliti);
+      }
+      if(cached.rotazioni !== undefined){
+        const pulite = (cached.rotazioni||[]).filter(Boolean);
+        rotazioniRef.current = pulite;
+        setRotazioniRaw(pulite);
+      }
+      if(cached.coloriExtra !== undefined){
+        const ce = cached.coloriExtra || [];
+        coloriExtraRef.current = ce;
+        setColoriExtraRaw(ce);
+      }
+      if(cached.gruppi !== undefined){
+        const gr = cached.gruppi || [];
+        gruppiRef.current = gr;
+        setGruppiRaw(gr);
+      }
+      if(cached.autocompleteValori !== undefined){
+        const ac = cached.autocompleteValori || {titolo:[],nome_visualizzato:[],auto:[],luogo:[],collega:[]};
+        autocompleteValoriRef.current = ac;
+        setAutocompleteValoriRaw(ac);
+      }
+      if(cached.indennita !== undefined){
+        const ind = cached.indennita || {diurno:"",notturno:"",festivo:"",notturno_festivo:""};
+        indennitaRef.current = ind;
+        setIndennitaRaw(ind);
+      }
+      if(cached.valoreTicket !== undefined){
+        const vt = cached.valoreTicket || "";
+        valoreTicketRef.current = vt;
+        setValoreTicketRaw(vt);
+      }
+      if(cached.conteggioConfigs !== undefined){
+        const cc = cached.conteggioConfigs || {};
+        conteggioConfigsRef.current = cc;
+        setConteggioConfigsRaw(cc);
+      }
+      if(opzioni.aggiornaCalId){
+        const cals = nextStore.calendars || [];
+        const pref = opzioni.calIdPreferito ?? cached.calId ?? null;
+        setCalId(prevCalId => {
+          if(prevCalId && cals.some(c=>c.id===prevCalId)) return prevCalId;
+          const daPref = pref && cals.some(c=>c.id===pref) ? pref : null;
+          return daPref || cals[0]?.id || null;
+        });
+      }
+      return true;
+    } finally {
+      applicandoSnapshotLocale.current = false;
+    }
+  }
+
   async function scriviConBackupInterno({ tipo, table, payload, matchObj, contesto, ts, eventsPerSheets, calendarsPerSheets, modelliPerSheets, opzioni={} }){
     if(!salvaSnapshotLocale()) return { ok:false, errore:{message:"Salvataggio locale fallito; backup remoto annullato"} };
     registraModificaLocale();
@@ -541,6 +635,7 @@ export function useAppCore(session){
         return { ok:false, errore: erroreVerifica };
       }
       confermaSupabase(idsOp);
+      aggiornaRevisioneDopoInvio();
       return { ok:true, errore:null };
     }catch(e){
       // Eccezione di rete (offline, DNS non risolto, timeout...): l'intera
@@ -622,6 +717,7 @@ export function useAppCore(session){
       });
       confermaSupabase(blocco.flatMap(idsDi));
     }
+    if(errori===0) aggiornaRevisioneDopoInvio();
     return { ok: errori===0, errore: errori>0 ? { message:`${errori} operazioni non confermate` } : null, errori };
   }
   // Normalizza un campo testo in maiuscolo, gestendo null/undefined.
@@ -1079,6 +1175,16 @@ export function useAppCore(session){
     if(!Number.isFinite(Number(revisione))) return;
     try { localStorage.setItem("turnipm_device_revision_v1", String(Number(revisione))); } catch (e) {}
   }
+  async function aggiornaRevisioneDopoInvio(){
+    if(!backupAttivo || !userId) return;
+    try{
+      const statoServer = await leggiStatoDispositivoRemoto();
+      if(statoServer && statoServer.device_id === idDispositivo()){
+        salvaRevisioneDispositivo(statoServer.revisione);
+        aggiornaRevisioneBaseLocale(statoServer.revisione);
+      }
+    }catch(e){}
+  }
   // I dati dell'app sono quelli LOCALI (Supabase e' solo backup). Ogni cambio dei modelli
   // (riordino, colori, spostamenti...) viene scritto nel salvataggio locale: prima il riordino
   // restava solo in memoria + Supabase e al riavvio tornava alla posizione precedente.
@@ -1431,26 +1537,9 @@ export function useAppCore(session){
           return;
         }
 
-        applicandoSnapshotLocale.current = true;
-        setStore(storeRemoto);
-        scriviEsitoImport({ ok:true, titolo:"Dati aggiornati da Supabase", messaggio:`Importati: ${nEventiNuovi} eventi, ${modelliMappati.length} modelli, ${calendars.length} calendari.` + (nEventiCache ? ` Prima sul telefono: ${nEventiCache} eventi.` : "") });
         impostaSorgenteLog("remoto");
-        setModelli(modelliMappati);
-        setGruppi(gruppiLocali);
-        setColoriExtra(coloriLocali);
-        setRotazioni(rotazioniMappate);
-        setIndennita(savedIndennita);
-        setValoreTicket(savedValoreTicket);
-        setConteggioConfigs(savedConteggioConfigs);
-
-        setAutocompleteValori(autocompleteLocale);
-
-        setCalId(prevCalId => {
-          if(prevCalId && calendars.some(c=>c.id===prevCalId)) return prevCalId;
-          const daCache = calIdDaCache && calendars.some(c=>c.id===calIdDaCache) ? calIdDaCache : null;
-          return daCache || calendars[0]?.id || null;
-        });
-        applicandoSnapshotLocale.current = false;
+        applicaSnapshotDalLocale({ aggiornaCalId: true, calIdPreferito: calIdDaCache });
+        scriviEsitoImport({ ok:true, titolo:"Dati aggiornati da Supabase", messaggio:`Importati: ${nEventiNuovi} eventi, ${modelliMappati.length} modelli, ${calendars.length} calendari.` + (nEventiCache ? ` Prima sul telefono: ${nEventiCache} eventi.` : "") });
         // Migrazione legacy: ogni scrittura e' accodata dopo il salvataggio
         // completo del contenuto importato nella cache locale.
         try{
@@ -1820,7 +1909,10 @@ export function useAppCore(session){
     // coda Supabase): un solo invio per l'intero batch, invece di uno per
     // ogni operazione — Sheets riceve sempre lo stato completo, non un
     // incremento, quindi rimandarlo N volte non porterebbe beneficio.
-    if(ordinata.length>0) syncSeAttivo(store.events, store.calendars, modelli);
+    if(ordinata.length>0){
+      if(rimasti.filter(Boolean).length===0) await aggiornaRevisioneDopoInvio();
+      syncSeAttivo(storeRef.current?.events || store.events, storeRef.current?.calendars || store.calendars, modelliRef.current || modelli);
+    }
   }
   useEffect(()=>{
     function goOnline(){ setIsOnline(true); processaCodaSync(); }
@@ -4099,18 +4191,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
           return { tipo:"errore", msg:"❌ Sincronizzazione fermata: i dati ricevuti non sono stati salvati localmente; nessuna modifica è stata applicata all'app." };
         }
         impostaSorgenteLog("remoto");
-        applicandoSnapshotLocale.current = true;
-        try {
-          setStore(storeAggiornato);
-          if(nMod>0 || elimMod.size>0) setModelli(modelliNuovi);
-          if(nRot>0 || elimRot.size>0) setRotazioni(rotNuove);
-          if(coloriNuovi) setColoriExtra(coloriNuovi);
-          if(gruppiNuovi) setGruppi(gruppiNuovi);
-          if(autocompleteNuovi) setAutocompleteValori(autocompleteNuovi);
-          if(configReportNuove) setConteggioConfigs(configReportNuove);
-        } finally {
-          applicandoSnapshotLocale.current = false;
-        }
+        applicaSnapshotDalLocale();
         setTimeout(()=>impostaSorgenteLog("locale"), 1500);
       }
       try{ localStorage.setItem(CURSORE_SYNC_KEY, ch.server_now); }catch(e){}
@@ -4183,11 +4264,10 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
         if((m.gruppoA||null)===a && (m.gruppoB||null)===b) return m;
         cambiati++; return { ...m, gruppoA:a, gruppoB:b };
       });
-      setGruppi(nuoviGruppi);
-      if(cambiati>0){
-        setModelli(nuoviModelli);
-        saveToLocalStorage(undefined, undefined, nuoviModelli);
-      }
+      if(!salvaSnapshotLocale({ gruppi:nuoviGruppi, ...(cambiati>0 ? { modelli:nuoviModelli } : {}) })) return;
+      impostaSorgenteLog("remoto");
+      applicaSnapshotDalLocale();
+      setTimeout(()=>impostaSorgenteLog("locale"), 1500);
       try{ localStorage.setItem("turnipm_gruppi_caricati_v1","1"); }catch(e){}
       registraAttivita("Gruppi", `Caricati ${nuoviGruppi.length} gruppi da Supabase (${cambiati} modelli aggiornati).`, { chiave:"gruppi-primo-caricamento", supabase:"ok" });
     }catch(e){
@@ -4606,21 +4686,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       throw new Error("Salvataggio locale fallito: il ripristino è stato annullato e nessun dato è stato applicato all'app.");
     }
 
-    applicandoSnapshotLocale.current = true;
-    try {
-      setStore(snapshot.store);
-      setModelli(modelli);
-      setRotazioni(rotazioni);
-      setColoriExtra(coloriExtra);
-      setGruppi(gruppi);
-      setAutocompleteValori(autocompleteValori);
-      setIndennita(indennita);
-      setValoreTicket(valoreTicket);
-      setConteggioConfigs(conteggioConfigs);
-      setCalId(calIdLocale);
-    } finally {
-      applicandoSnapshotLocale.current = false;
-    }
+    applicaSnapshotDalLocale({ aggiornaCalId: true, calIdPreferito: calIdLocale });
     registraModificaLocale();
   }
 
@@ -4802,13 +4868,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     if (!saveToLocalStorage(eventiAggiornati, storeRef.current.calendars, modelliAggiornati, calId)) {
       throw new Error("Salvataggio locale fallito: i modelli ripristinati non sono stati applicati all'app.");
     }
-    applicandoSnapshotLocale.current = true;
-    try {
-      setStore(prev => ({ ...prev, events: eventiAggiornati }));
-      setModelli(modelliAggiornati);
-    } finally {
-      applicandoSnapshotLocale.current = false;
-    }
+    applicaSnapshotDalLocale();
     registraModificaLocale();
     return {
       modelli: copie.length,
@@ -4918,18 +4978,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
     })) {
       throw new Error("Salvataggio locale fallito: la copia del resto non è stata applicata all'app.");
     }
-    applicandoSnapshotLocale.current = true;
-    try {
-      setStore(storeNuovo);
-      if (parti.includes("gruppi")) setGruppi(gruppiNuovi);
-      if (parti.includes("impostazioni")) {
-        setIndennita(indennitaNuova);
-        setValoreTicket(valoreTicketNuovo);
-        setConteggioConfigs(conteggioConfigsNuovi);
-      }
-    } finally {
-      applicandoSnapshotLocale.current = false;
-    }
+    applicaSnapshotDalLocale();
     registraModificaLocale();
     return {
       impostazioni: parti.includes("impostazioni"),
@@ -7163,7 +7212,7 @@ const importsRecenti = useMemo(()=>{
     if(!mod && !labelOverride) return;
     const {
       note="", collega="", auto="", importId=null, protPagFine=null, protRecFine=null,
-      oraInizioOverride=null, oraFineOverride=null, calIdOverride=null,
+      oraInizioOverride=null, oraFineOverride=null, calIdOverride=null, opsRemote=null,
     } = extra;
     const calDest = calIdOverride || calId; // calendario di destinazione (default: quello attivo)
     const dateKey = dkey(dataEv.getFullYear(), dataEv.getMonth(), dataEv.getDate());
@@ -7202,7 +7251,7 @@ const importsRecenti = useMemo(()=>{
       protPagFine: protPagFine || "",
       protRecFine: protRecFine || "",
     });
-    accodaScritturaRemota({
+    const opRemota = {
       tipo:"insert", table:"events",
       payload:{
         id: nuovoId, user_id: userId, calendar_id: calDest, date_key: dateKey,
@@ -7214,7 +7263,58 @@ const importsRecenti = useMemo(()=>{
         import_id: importId,
       },
       contesto: importId ? "Importazione turni" : "Inserimento turno da modello",
-    });
+    };
+    if(Array.isArray(opsRemote)) opsRemote.push(opRemota);
+    else accodaScritturaRemota(opRemota);
+  }
+
+  // Salva i nuovi eventi PRIMA in localStorage, verifica che ogni ID sia davvero scritto in locale,
+  // aggiorna lo stato dell'app marcando il dispositivo come master, e SOLO DOPO accoda il clone verso Supabase.
+  function salvaNuoviEventiLocaliEAccoda({ nuoviEventiLocali, idsDaCancellare=[], opsRemote=[], opExtraDopoLocale=[], calFilterDelete=null, contestoCancellazione="Sostituzione turni (importazione)" }){
+    const corrente = storeRef.current || store;
+    const ns = JSON.parse(JSON.stringify(corrente));
+    if(idsDaCancellare.length){
+      const idSet = new Set(idsDaCancellare.map(String));
+      for(const dKey of Object.keys(ns.events||{})){
+        const cids = calFilterDelete ? [calFilterDelete] : Object.keys(ns.events[dKey]||{});
+        for(const cid of cids){
+          if(ns.events[dKey]?.[cid]) ns.events[dKey][cid] = ns.events[dKey][cid].filter(e=>!idSet.has(String(e.id)));
+        }
+      }
+    }
+    const idsAttesi = [];
+    for(const [dateKey, calMap] of Object.entries(nuoviEventiLocali||{})){
+      if(!ns.events[dateKey]) ns.events[dateKey] = {};
+      for(const [cid, evts] of Object.entries(calMap||{})){
+        if(!ns.events[dateKey][cid]) ns.events[dateKey][cid] = [];
+        ns.events[dateKey][cid].push(...evts);
+        for(const ev of evts) if(ev?.id!=null) idsAttesi.push(String(ev.id));
+      }
+    }
+    if(!salvaSnapshotLocale({ store: ns })){
+      throw new Error("Salvataggio locale fallito: nessun dato inviato a Supabase.");
+    }
+    if(idsAttesi.length){
+      const salvato = loadFromLocalStorage()?.events || {};
+      const presenti = new Set();
+      for(const perCal of Object.values(salvato)){
+        for(const lista of Object.values(perCal||{})){
+          for(const ev of (lista||[])) if(ev?.id!=null) presenti.add(String(ev.id));
+        }
+      }
+      if(idsAttesi.some(id=>!presenti.has(id))){
+        throw new Error("Verifica del salvataggio locale non riuscita: nessun dato inviato a Supabase.");
+      }
+    }
+    setStore(ns);
+    syncSeAttivo(ns.events, ns.calendars);
+    const tutteOps = [...opsRemote];
+    if(idsDaCancellare.length){
+      idsDaCancellare.forEach(id=>tutteOps.push({ tipo:"delete", table:"events", match:{ id, user_id:userId }, contesto:contestoCancellazione }));
+    }
+    if(opExtraDopoLocale.length) tutteOps.push(...opExtraDopoLocale);
+    if(tutteOps.length) accodaScrittureRemote(tutteOps);
+    return ns;
   }
 
   function normOrarioImport(t){
@@ -7438,6 +7538,7 @@ const importsRecenti = useMemo(()=>{
 
     const importId = `imp_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
     const nuoviEventiLocali = {};
+    const opsRemote = [];
     const idsDaCancellare = [];
     const mancanti = [];
     const sospetti = [];
@@ -7486,7 +7587,7 @@ const importsRecenti = useMemo(()=>{
       const protPagFine = prot && tipoProtrazione(prot)==="pagamento" ? prot.oraFine : null;
       const protRecFine = prot && tipoProtrazione(prot)==="recupero" ? prot.oraFine : null;
 
-      const eventiEsistenti = store.events?.[dateKey]?.[calId] || [];
+      const eventiEsistenti = (storeRef.current||store).events?.[dateKey]?.[calId] || [];
       const esistente = eventiEsistenti.find(ev=>ev.modelloId===mod.id);
 
       if(esistente){
@@ -7535,7 +7636,7 @@ const importsRecenti = useMemo(()=>{
 
       const [yy,mm,dd] = dateKey.split("-").map(Number);
       const dataEv = new Date(yy, mm-1, dd);
-      await inserisciEventoGenerico(mod, dataEv, null, nuoviEventiLocali, null, { note, collega, auto, importId, protPagFine, protRecFine });
+      await inserisciEventoGenerico(mod, dataEv, null, nuoviEventiLocali, null, { note, collega, auto, importId, protPagFine, protRecFine, opsRemote });
 
       // Oltre al campo prot*Fine sull'evento del turno base (sopra), genero
       // anche un evento reale agganciato al modello dedicato "PROTRAZIONE
@@ -7549,7 +7650,7 @@ const importsRecenti = useMemo(()=>{
           const oraFineProt = tipoProt==="recupero" ? protRecFine : protPagFine;
           await inserisciEventoGenerico(modProtrazione, dataEv, null, nuoviEventiLocali, null, {
             note, collega, auto, importId,
-            oraInizioOverride: oraInizioProt, oraFineOverride: oraFineProt,
+            oraInizioOverride: oraInizioProt, oraFineOverride: oraFineProt, opsRemote,
           });
         }
       }
@@ -7586,30 +7687,9 @@ const importsRecenti = useMemo(()=>{
       if(idsFigliOrfani.length) idsDaCancellare.push(...idsFigliOrfani);
     }
 
-    setStore(prev=>{
-      const ns = JSON.parse(JSON.stringify(prev));
-      if(idsDaCancellare.length){
-        const idSet = new Set(idsDaCancellare);
-        for(const dKey of Object.keys(ns.events||{})){
-          if(ns.events[dKey]?.[calId]){
-            ns.events[dKey][calId] = ns.events[dKey][calId].filter(e=>!idSet.has(e.id));
-          }
-        }
-      }
-      for(const [dateKey, calMap] of Object.entries(nuoviEventiLocali)){
-        if(!ns.events[dateKey]) ns.events[dateKey] = {};
-        for(const [cid, evts] of Object.entries(calMap)){
-          if(!ns.events[dateKey][cid]) ns.events[dateKey][cid] = [];
-          ns.events[dateKey][cid].push(...evts);
-        }
-      }
-      saveToLocalStorage(ns.events, ns.calendars, modelli);
-      syncSeAttivo(ns.events, ns.calendars);
-      return ns;
+    salvaNuoviEventiLocaliEAccoda({
+      nuoviEventiLocali, idsDaCancellare, opsRemote, calFilterDelete: calId,
     });
-
-    // Cancellazione dei turni sostituiti: DOPO il salvataggio locale, in coda verso Supabase.
-    if(idsDaCancellare.length) accodaCancellazioniEventi(idsDaCancellare, "Sostituzione turni (importazione)");
 
     // Stesso bugfix del caso "Creazione turno": il calendario su cui è stato
     // fatto l'import deve restare visibile dopo il refresh.
@@ -7685,6 +7765,7 @@ const importsRecenti = useMemo(()=>{
     const importId = `imp_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
     dettaglio.importId = importId;
     const nuoviEventiLocali = {};
+    const opsRemote = [];
     const idsDaSostituire = [];
     const inseritiRun = new Set();
     const modelliInGioco = new Set(righe.filter(r=>r.modelloId).map(r=>r.modelloId));
@@ -7717,31 +7798,12 @@ const importsRecenti = useMemo(()=>{
       dettaglio.aggiunti.push({ data:r.dateKey, titolo: mod.titolo||mod.label||"" });
       const [y,m,d] = r.dateKey.split("-").map(Number);
       const dataEv = new Date(y, m-1, d);
-      await inserisciEventoGenerico(mod, dataEv, null, nuoviEventiLocali, null, { importId, calIdOverride: calDest });
+      await inserisciEventoGenerico(mod, dataEv, null, nuoviEventiLocali, null, { importId, calIdOverride: calDest, opsRemote });
       nScritte++;
     }
-    // LOCALE PER PRIMO: stato dell'app + cache del dispositivo (qui nasce la voce nel Log).
-    setStore(prev => {
-      const ns = JSON.parse(JSON.stringify(prev));
-      if(idsDaSostituire.length){
-        const idSet = new Set(idsDaSostituire.map(String));
-        for(const dKey of Object.keys(ns.events||{})){
-          if(ns.events[dKey]?.[calDest]) ns.events[dKey][calDest] = ns.events[dKey][calDest].filter(e=>!idSet.has(String(e.id)));
-        }
-      }
-      for(const [dateKey, calMap] of Object.entries(nuoviEventiLocali)) {
-        if(!ns.events[dateKey]) ns.events[dateKey] = {};
-        for(const [cid, evts] of Object.entries(calMap)) {
-          if(!ns.events[dateKey][cid]) ns.events[dateKey][cid] = [];
-          ns.events[dateKey][cid].push(...evts);
-        }
-      }
-      saveToLocalStorage(ns.events, ns.calendars, modelli);
-      syncSeAttivo(ns.events, ns.calendars);
-      return ns;
+    salvaNuoviEventiLocaliEAccoda({
+      nuoviEventiLocali, idsDaCancellare: idsDaSostituire, opsRemote, calFilterDelete: calDest,
     });
-    // POI Supabase: cancellazione dei turni sostituiti in coda (gli inserimenti sono già in coda).
-    if(idsDaSostituire.length) accodaCancellazioniEventi(idsDaSostituire, "Sostituzione turni (importazione)");
     // Il calendario di destinazione deve restare visibile dopo il refresh.
     if(nScritte>0) setSelectedCalIds(prev => prev.length===0 || prev.includes(calDest) ? prev : [...prev, calDest]);
     registraAttivita("Importazione turni",
@@ -7767,9 +7829,10 @@ const importsRecenti = useMemo(()=>{
     // (data inizio e numero settimane) va a Supabase in coda, con retry automatico.
     // NON per la personalizzata: la sua griglia e' ancorata alle proprie date e al proprio numero di
     // settimane; sovrascriverli con il giorno scelto e il numero di ripetizioni la sfalsava a ogni applicazione.
+    const opExtraRot = [];
     if(rot.tipo !== "personalizzata"){
       setRotazioni(prev=>prev.map(r=>r.id===rotId?{...r,dataInizio:startDayKey,nSettimane:numRipetizioni}:r));
-      accodaScritturaRemota({
+      opExtraRot.push({
         tipo:"update", table:"rotazioni",
         payload:{ data_inizio:startDayKey, n_settimane:numRipetizioni },
         match:{ id:rotId, user_id:userId },
@@ -7778,10 +7841,11 @@ const importsRecenti = useMemo(()=>{
     }
 
     const nuoviEventiLocali = {};
+    const opsRemote = [];
 
     async function inserisciEvento(mod, dataEv){
       if(!mod) return;
-      await inserisciEventoGenerico(mod, dataEv, rot.id, nuoviEventiLocali);
+      await inserisciEventoGenerico(mod, dataEv, rot.id, nuoviEventiLocali, null, { opsRemote });
     }
 
     if(rot.tipo === "nlrs_scalante") {
@@ -7911,18 +7975,8 @@ const importsRecenti = useMemo(()=>{
       }
     }
 
-    setStore(prev => {
-      const ns = JSON.parse(JSON.stringify(prev));
-      for(const [dateKey, calMap] of Object.entries(nuoviEventiLocali)) {
-        if(!ns.events[dateKey]) ns.events[dateKey] = {};
-        for(const [cid, evts] of Object.entries(calMap)) {
-          if(!ns.events[dateKey][cid]) ns.events[dateKey][cid] = [];
-          ns.events[dateKey][cid].push(...evts);
-        }
-      }
-      saveToLocalStorage(ns.events, ns.calendars, modelli);
-      syncSeAttivo(ns.events, ns.calendars);
-      return ns;
+    salvaNuoviEventiLocaliEAccoda({
+      nuoviEventiLocali, opsRemote, opExtraDopoLocale: opExtraRot,
     });
     // Stesso bugfix del caso "Creazione turno": il calendario su cui è stata
     // applicata la rotazione deve restare visibile dopo il refresh.

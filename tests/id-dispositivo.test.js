@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, righeModificateDaAltri, haPassaggioRuoloConfermato } from "../src/44-id-dispositivo.js";
+import { idDispositivo, intestazioneDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, aggiornaRevisioneBaseLocale, righeModificateDaAltri, haPassaggioRuoloConfermato } from "../src/44-id-dispositivo.js";
 
 test("l'ID dispositivo ha il formato D-XXXXXX ed e' stabile", () => {
   const a = idDispositivo();
@@ -50,6 +50,8 @@ test("il ruolo in modifica resta persistito finché non viene autorizzata la ric
     assert.equal(leggiStatoModificaDispositivo().cursoreBase, "2026-11-30T09:00:00.000Z");
     marcaDispositivoInModifica();
     assert.equal(leggiStatoModificaDispositivo().revisioneBase, null);
+    aggiornaRevisioneBaseLocale(12);
+    assert.equal(leggiStatoModificaDispositivo().revisioneBase, 12);
     autorizzaRicezioneSupabase();
     assert.equal(leggiStatoModificaDispositivo(), null);
   } finally {
