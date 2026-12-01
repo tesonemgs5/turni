@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { paroleDaBlocchi, leggiConMotore, MOTORI_OCR, righeDaDizionarioDictionary,
   decodificaCTC, paroleDaRiga, sha256Hex, MODELLI_SHA256, dimensioneDetezione,
-  estraiBox, contieneFraseIntera, unisciRigheOcr } from "../src/35-ocr-motori.js";
+  estraiBox, contieneFraseIntera, unisciRigheOcr, raggruppaRighePaddle } from "../src/35-ocr-motori.js";
 
 test("paroleDaBlocchi appiattisce blocks > paragraphs > lines > words", () => {
   const blocks = [
@@ -85,4 +85,13 @@ test("i modelli bundled in public/ hanno l'impronta SHA-256 attesa", async () =>
     const buf = await readFile(new URL(`../public/ocr/pp-ocrv5-mobile/${nome}`, import.meta.url));
     assert.equal(await sha256Hex(buf), atteso, nome);
   }
+});
+
+test("Paddle: le caselle sulla stessa altezza diventano una riga sola, da sinistra a destra", () => {
+  const box = (x0, y0, x1, y1, text) => ({ text, bbox: { x0, y0, x1, y1 } });
+  const righe = raggruppaRighePaddle([
+    box(200, 100, 300, 120, "PRIMO"), box(10, 102, 60, 121, "Martedì 1"),
+    box(10, 150, 60, 170, "Giovedì 3"), box(200, 151, 300, 171, "NOTTE"),
+  ]);
+  assert.deepEqual(righe, ["Martedì 1 PRIMO", "Giovedì 3 NOTTE"]);
 });
