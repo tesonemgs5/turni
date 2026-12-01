@@ -693,7 +693,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
 
   async function eseguiMotori(file, righePdf = [], haTesto = false){
     if(!file) return;
-    setMotoreFase("sequenza");
+    setMotoreFase("parallelo"); // etichetta storica: abilita il pannello dei motori nel riepilogo
     setErrore("");
     setEsitoMotore("");
     setStep("ocr");
