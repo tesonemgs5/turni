@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { paroleDaBlocchi, leggiConMotore, MOTORI_OCR, righeDaDizionarioDictionary,
-  decodificaCTC, paroleDaRiga, sha256Hex, MODELLI_SHA256 } from "../src/35-ocr-motori.js";
+  decodificaCTC, paroleDaRiga, sha256Hex, MODELLI_SHA256, dimensioneDetezione,
+  estraiBox, contieneFraseIntera, unisciRigheOcr } from "../src/35-ocr-motori.js";
 
 test("paroleDaBlocchi appiattisce blocks > paragraphs > lines > words", () => {
   const blocks = [
@@ -23,6 +24,33 @@ test("leggiConMotore: motore sconosciuto o non ancora disponibile segnala l'erro
 
 test("MOTORI_OCR elenca tesseract e paddle", () => {
   assert.deepEqual(MOTORI_OCR, ["tesseract", "paddle"]);
+});
+
+test("Paddle limita la dimensione di rilevamento preservando le proporzioni", () => {
+  assert.deepEqual(dimensioneDetezione(4000, 2000), {
+    width:1600, height:800, scaleX:2.5, scaleY:2.5,
+  });
+});
+
+test("Paddle scala i box dalle dimensioni reali della mappa al canvas", () => {
+  const boxes = estraiBox(new Float32Array(16).fill(1), 4, 4, 40, 80);
+  assert.equal(boxes.length, 1);
+  assert.deepEqual(boxes[0], { x0:0, y0:0, x1:40, y1:80, score:1 });
+});
+
+test("matching OCR richiede parole intere per evitare falsi positivi sulle label brevi", () => {
+  assert.equal(contieneFraseIntera("Programma", "P"), false);
+  assert.equal(contieneFraseIntera("Turno P dalle 06:00", "P"), true);
+  assert.equal(contieneFraseIntera("FU Primo turno", "Primo"), true);
+});
+
+test("risultati personali discordanti vengono ignorati, mentre Stella unisce fasce distinte", () => {
+  const a = { righe:[{ dateKey:"2026-07-01", modelloId:"primo" }] };
+  const b = { righe:[{ dateKey:"2026-07-01", modelloId:"secondo" }] };
+  assert.deepEqual(unisciRigheOcr([a, b], "personale"), { righe:[], conflitti:1 });
+  assert.deepEqual(unisciRigheOcr([a, b], "stella"), {
+    righe:[a.righe[0], b.righe[0]], conflitti:0,
+  });
 });
 
 test("decodificaCTC collassa ripetizioni e scarta il blank", () => {

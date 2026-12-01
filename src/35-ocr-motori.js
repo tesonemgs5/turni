@@ -19,9 +19,34 @@
 
 export const MOTORI_OCR = ["tesseract", "paddle"];
 
-const PADDLE_BASE = "/ocr/pp-ocrv5-mobile/";
+const PADDLE_BASE = "./ocr/pp-ocrv5-mobile/";
 const PADDLE_CACHE = "turni-ocr-pp-ocrv5-mobile-v1";
 let paddleEnginePromise = null;
+
+export function contieneFraseIntera(testo, frase){
+  const normalizza = valore => String(valore || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const valore = normalizza(frase);
+  if(!valore) return false;
+  const escaped = valore.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, "i").test(normalizza(testo));
+}
+
+export function unisciRigheOcr(risultati, tipoTabella){
+  const righe = new Map();
+  const conflitti = new Set();
+  for(const risultato of risultati){
+    for(const riga of risultato.righe){
+      const chiave = tipoTabella === "stella" ? `${riga.dateKey}|${riga.modelloId}` : riga.dateKey;
+      const esistente = righe.get(chiave);
+      if(!esistente) righe.set(chiave, riga);
+      else if(esistente.modelloId !== riga.modelloId) conflitti.add(chiave);
+    }
+  }
+  return {
+    righe:[...righe.entries()].filter(([chiave])=>!conflitti.has(chiave)).map(([,riga])=>riga),
+    conflitti:conflitti.size,
+  };
+}
 
 export function righeDaDizionarioDictionary(contents){
   const lines = String(contents || "").split("\n");
@@ -194,19 +219,24 @@ async function fetchModello(url, onBytes){
   return buffer;
 }
 
-async function creaImmagine(file){
+async function creaImmagine(file, maxSide = Infinity){
   const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  return { canvas, context, width: canvas.width, height: canvas.height,
-    rgba: context.getImageData(0, 0, canvas.width, canvas.height).data };
+  try{
+    const canvas = document.createElement("canvas");
+    const ratio = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if(!context) throw new Error("Impossibile creare il canvas per PaddleOCR.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return { canvas, context, width: canvas.width, height: canvas.height,
+      rgba: context.getImageData(0, 0, canvas.width, canvas.height).data };
+  }finally{
+    bitmap.close();
+  }
 }
 
-function dimensioneDetezione(width, height, sideLimit = 4000){
+export function dimensioneDetezione(width, height, sideLimit = 1600){
   const longest = Math.max(width, height);
   const ratio = longest > sideLimit ? sideLimit / longest : 1;
   const round32 = value => Math.max(32, Math.round(value / 32) * 32);
@@ -243,8 +273,10 @@ function tensorNCHW(rgba, width, height, mean, std){
   return out;
 }
 
-function estraiBox(probability, width, height, scaleX, scaleY){
+export function estraiBox(probability, width, height, sourceWidth, sourceHeight){
   const threshold = 0.3;
+  const scaleX = sourceWidth / width;
+  const scaleY = sourceHeight / height;
   const visited = new Uint8Array(width * height);
   const boxes = [];
   const stack = [];
@@ -287,8 +319,11 @@ async function paddleEngine(onProgress){
   if(paddleEnginePromise) return paddleEnginePromise;
   paddleEnginePromise = (async () => {
     const ort = await import("onnxruntime-web");
-    ort.env.wasm.wasmPaths = "/ort/";
+    ort.env.wasm.wasmPaths = {
+      wasm: new URL("./ort/ort-wasm-simd-threaded.jsep.wasm", document.baseURI).href,
+    };
     ort.env.wasm.numThreads = 1;
+    ort.env.wasm.proxy = true;
     const base = new URL(PADDLE_BASE, document.baseURI).href;
     let downloaded = 0, detBuffer, recBuffer;
     detBuffer = await fetchModello(`${base}det.onnx`, (loaded, total) => {
@@ -315,7 +350,7 @@ async function paddleEngine(onProgress){
   return paddleEnginePromise;
 }
 
-function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, maxWidth = 3200){
+function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, maxWidth = 960){
   const left = Math.max(0, Math.floor(bbox.x0));
   const top = Math.max(0, Math.floor(bbox.y0));
   const right = Math.min(srcWidth, Math.ceil(bbox.x1));
@@ -324,7 +359,7 @@ function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, m
   const cropHeight = Math.max(1, bottom - top);
   const scaledWidth = Math.max(1, Math.min(maxWidth,
     Math.round(cropWidth * targetHeight / cropHeight)));
-  const paddedWidth = Math.max(320, scaledWidth);
+  const paddedWidth = Math.max(320, Math.ceil(scaledWidth / 32) * 32);
   const out = new Uint8ClampedArray(paddedWidth * targetHeight * 4);
   for(let y = 0; y < targetHeight; y++){
     const sourceY = top + Math.min(cropHeight - 1, Math.floor(y * cropHeight / targetHeight));
@@ -354,8 +389,8 @@ function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, m
 
 async function leggiPaddle(file, onProgress){
   const engine = await paddleEngine(onProgress);
-  const image = await creaImmagine(file);
-  const detection = dimensioneDetezione(image.width, image.height);
+  const image = await creaImmagine(file, 1600);
+  const detection = dimensioneDetezione(image.width, image.height, 1600);
   const resized = ridimensionaRgba(image.rgba, image.width, image.height,
     detection.width, detection.height);
   const detTensor = tensorNCHW(resized, detection.width, detection.height,
@@ -369,7 +404,7 @@ async function leggiPaddle(file, onProgress){
   const probabilityWidth = probabilityDims[3] || detection.width;
   const probabilityHeight = probabilityDims[2] || detection.height;
   const boxes = estraiBox(probability, probabilityWidth, probabilityHeight,
-    detection.scaleX, detection.scaleY);
+    image.width, image.height);
   detInput.dispose();
   detValue.dispose();
 
