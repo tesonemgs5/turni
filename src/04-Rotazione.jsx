@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
+import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati } from "./47-allarme-dati.js";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
 import { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
@@ -636,6 +637,7 @@ export function saveToLocalStorage(events, calendars, modelli, calId, extra = {}
     registraDifferenzeLocali(precedente, { events: payload.events, calendars: payload.calendars, modelli: payload.modelli });
     localStorage.setItem(LS_CACHE_KEY, JSON.stringify(payload));
     confermaPersistenzaLocale(LS_CACHE_KEY);
+    aggiornaRegistroEventi(payload.events); // registro dell'ultimo salvataggio riuscito (controllo all'avvio)
     return true;
   } catch (e) {
     registraErrorePersistenzaLocale(LS_CACHE_KEY, e);
@@ -1498,6 +1500,12 @@ function registraDifferenzeLocali(prec, nuovo) {
     const ctx = _contestoLog && (Date.now() - _contestoLog.ts) < 2000 ? _contestoLog.testo : null;
     _contestoLog = null; // l'etichetta vale solo per questo salvataggio
     const base = remoto ? "Aggiornamento da Supabase" : (ctx || "Salvataggio locale");
+    // ALLARME: turni tolti dal salvataggio locale senza che l'utente l'abbia chiesto.
+    try {
+      const scomparsi = eventiScomparsi(prec.events, nuovo.events);
+      const motivo = motivoAllarmeRimozione({ scomparsi, remoto, contesto: ctx });
+      if (motivo) registraAllarmeDati({ tipo: "scomparsi", motivo, contesto: ctx || "Salvataggio locale", scomparsi });
+    } catch (e) { console.warn("controllo turni scomparsi fallito:", e); }
     const blocchi = [];
     if (prec.events && nuovo.events) { const d = diffEventi(prec, nuovo); if (d) blocchi.push(["Turni", "ev", d]); }
     if (prec.modelli && nuovo.modelli) { const d = diffModelli(prec, nuovo); if (d) blocchi.push(["Modelli", "mod", d]); }

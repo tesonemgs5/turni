@@ -15,6 +15,7 @@ import {
 import { infoGriglia } from "./25-calcoli-rotazione";
 import { ImportaTurniJsonDialog, ImportaFotoDialog, ImportaRotazioniCondivise } from "./07-Turni";
 import { registraListenerPersistenzaLocale } from "./45-persistenza-locale.js";
+import { registraListenerAllarmiDati, confermaAllarmeDati } from "./47-allarme-dati.js";
 
 // ═══════════════════════════════════════════════════════════════
 // ErrorBoundary — rete di sicurezza per QUALSIASI crash React che
@@ -142,6 +143,8 @@ function AppInterno({ session }){
   const [errorePersistenzaLocale, setErrorePersistenzaLocale] = useState(null);
   const [importazioneCondivisa, setImportazioneCondivisa] = useState(null);
   useEffect(() => registraListenerPersistenzaLocale(setErrorePersistenzaLocale), []);
+  const [allarmiDati, setAllarmiDati] = useState([]);
+  useEffect(() => registraListenerAllarmiDati(setAllarmiDati), []);
   const { calView, reportView, goPrevMonth, goNextMonth } = VistaCalendario({ C });
   const { modelliView, settingsView, dayModal, dbModal, salvaDisposizionePopup } = VistaModelli({ C });
   const [confermaCancellaEventiMese, setConfermaCancellaEventiMese] = useState(false);
@@ -226,6 +229,41 @@ function AppInterno({ session }){
     <div style={{display:"flex",flexDirection:"column",height:"100dvh",background:T.bg,
       fontFamily:"system-ui,sans-serif",maxWidth:480,margin:"0 auto",overflow:"hidden"}}
       onClick={()=>pal&&setPal(null)}>
+      {allarmiDati.length>0 && (()=>{
+        const a = allarmiDati[0];
+        return (
+          <div role="alertdialog" aria-modal="true" style={{position:"fixed",inset:0,zIndex:200000,background:"#7f1d1d",
+            display:"flex",alignItems:"center",justifyContent:"center",padding:14}}>
+            <div style={{background:"#fff",color:"#000",borderRadius:16,width:"100%",maxWidth:440,maxHeight:"92dvh",overflowY:"auto",
+              padding:18,border:"6px solid #dc2626"}}>
+              <div style={{fontSize:42,textAlign:"center",lineHeight:1}}>🚨</div>
+              <div style={{fontSize:22,fontWeight:900,color:"#b91c1c",textAlign:"center",margin:"8px 0 10px"}}>
+                DATI SCOMPARSI DAL TELEFONO
+              </div>
+              <div style={{fontSize:15,fontWeight:700,marginBottom:8}}>{a.descrizione}</div>
+              <div style={{fontSize:13,marginBottom:4}}>
+                <strong>Turni coinvolti: {a.totale}</strong>
+                {a.motivo ? <> · {a.motivo}</> : null}
+              </div>
+              <div style={{fontSize:12,color:"#444",marginBottom:8}}>
+                Quando: {new Date(a.ts).toLocaleString("it-IT")}{a.contesto ? ` · Operazione: ${a.contesto}` : ""}
+              </div>
+              <div style={{background:"#fef2f2",border:"1px solid #fecaca",borderRadius:10,padding:"8px 10px",maxHeight:220,overflowY:"auto",fontSize:13}}>
+                {a.righe.map((r,i)=><div key={i} style={{padding:"2px 0"}}>{r}</div>)}
+                {a.totale>a.righe.length && <div style={{padding:"4px 0",fontWeight:700}}>…e altri {a.totale-a.righe.length}</div>}
+              </div>
+              <div style={{fontSize:12,color:"#444",margin:"10px 0"}}>
+                L'avviso è stato scritto anche nel Log (Impostazioni → Log). Mandalo a Claude per trovare la causa.
+                {allarmiDati.length>1 ? ` Ci sono altri ${allarmiDati.length-1} avvisi dopo questo.` : ""}
+              </div>
+              <button type="button" onClick={()=>confermaAllarmeDati(a.id)}
+                style={{width:"100%",background:"#dc2626",color:"#fff",border:"none",borderRadius:12,padding:14,fontSize:16,fontWeight:900}}>
+                HO CAPITO
+              </button>
+            </div>
+          </div>
+        );
+      })()}
       {codaErrori.length>0 && (()=>{
         if(codaErrori.length===1){
           // Un solo errore: schermata semplice, con la checkbox di

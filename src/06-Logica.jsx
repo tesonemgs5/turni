@@ -1,4 +1,5 @@
     import { useState, useEffect, useRef, useMemo } from "react";
+import { eventiSoloNelSalvato, registraAllarmeDati } from "./47-allarme-dati.js";
 import { supabase } from "./11-supabase";
 import { registraErrorePersistenzaLocale, confermaPersistenzaLocale, leggiErrorePersistenzaLocale } from "./45-persistenza-locale.js";
 import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from "./46-ripristino-backup.js";
@@ -125,6 +126,19 @@ export function useAppCore(session){
   // precedente e crearne un secondo doppione invece di aggiornare quello
   // già presente. Stesso pattern già usato per modelliRef qui sotto.
   useEffect(()=>{ storeRef.current = store; storeReactRef.current = store; }, [store]);
+  // ALLARME «invisibili»: turni presenti nel salvataggio locale ma non in memoria (quindi non si vedono).
+  // Controllo solo locale (mai Supabase), 2,5 s dopo ogni cambiamento dei turni.
+  useEffect(()=>{
+    if(loading || !isInitialized.current) return;
+    const t = setTimeout(()=>{
+      try{
+        const salvati = loadFromLocalStorage()?.events;
+        const soloSalvato = eventiSoloNelSalvato(storeRef.current?.events, salvati);
+        if(soloSalvato.length) registraAllarmeDati({ tipo:"invisibili", motivo:"presenti nel salvataggio locale ma non in memoria", scomparsi:soloSalvato });
+      }catch(e){ console.warn("controllo turni invisibili fallito:", e); }
+    }, 2500);
+    return ()=>clearTimeout(t);
+  }, [store.events, loading]);
   // Documenti allegati agli eventi: pulizia dei scaduti (24 ore dall'allegato o 4 mesi dopo la data evento) e degli orfani da tempo.
   // Parte all'avvio e ogni volta che l'app torna in primo piano.
   useEffect(()=>{
