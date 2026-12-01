@@ -799,15 +799,13 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   // 2 Tesseract, 3 PaddleOCR. Nessuna finestra, solo una stringa di avviso.
   const respira = ()=>new Promise(r=>setTimeout(r, 60));
 
-  // soloTestoPdf: il PDF ha il testo leggibile -> si importa SOLO da li', senza Tesseract e Paddle (non attendibili).
-  async function eseguiMotori(file, righePdf = [], haTesto = false, soloTestoPdf = false){
+  async function eseguiMotori(file, righePdf = [], haTesto = false){
     if(!file) return;
-    const motoriDaUsare = soloTestoPdf ? [] : MOTORI_OCR;
     setMotoreFase("parallelo"); // etichetta storica: abilita il pannello dei motori nel riepilogo
     setErrore("");
     setEsitoMotore("");
     setStep("ocr");
-    setStatoMotori(Object.fromEntries(motoriDaUsare.map(motore=>[
+    setStatoMotori(Object.fromEntries(MOTORI_OCR.map(motore=>[
       motore, { stato:"In attesa", progresso:0, righe:0, errore:"" }
     ])));
     setRisultatoImportOcr(null);
@@ -816,7 +814,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     const aggiornaStatoMotore = (motore, aggiornamento) => {
       setStatoMotori(prev=>({...prev, [motore]:{...(prev?.[motore]||{}), ...aggiornamento}}));
     };
-    const totale = motoriDaUsare.length + (haTesto ? 1 : 0);
+    const totale = MOTORI_OCR.length + (haTesto ? 1 : 0);
     const risultati = [];
     const elencoResoconti = [];
     let totaleAggiunti = 0;
@@ -855,8 +853,8 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     };
     try{
       if(haTesto) await importaPerLettore("pdf", righePdf);
-      for(let i=0;i<motoriDaUsare.length;i++){
-        const motore = motoriDaUsare[i];
+      for(let i=0;i<MOTORI_OCR.length;i++){
+        const motore = MOTORI_OCR[i];
         setAvvisoBackground(`Lettura PDF in corso… passo ${i+1+(haTesto?1:0)} di ${totale} · ${NOME_MOTORE[motore]}`);
         aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
         await respira();
@@ -918,7 +916,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       setResoconti(elencoResoconti);
       setIndiceResoconto(0);
       esitoFinale = "resoconti";
-      if(motoriDaUsare.length>0 && motoriFalliti.length===motoriDaUsare.length) setEsitoMotore("Nessuno dei due motori OCR è riuscito a completare la lettura.");
+      if(motoriFalliti.length===MOTORI_OCR.length) setEsitoMotore("Nessuno dei due motori OCR è riuscito a completare la lettura.");
     }catch(errGenerale){
       // Rete di sicurezza: un errore imprevisto non deve mai lasciare l'app in attesa.
       segnalaErroreSoloLog(errGenerale, "Lettura PDF/foto in background");
@@ -934,11 +932,6 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     setErrore("");
     setEsitoMotore("");
     setStep("lettura-pdf");
-    // PDF con testo leggibile: si usa solo il testo, niente OCR (Tesseract e Paddle non sono attendibili).
-    if(haTesto && righePdf.length>0){
-      await eseguiMotori(file, righePdf, true, true);
-      return;
-    }
     let immagine;
     try{
       immagine = await renderPdfInImmagine(file);
@@ -1806,11 +1799,7 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
 
         <div style={{display:"flex",gap:8,padding:16,borderTop:`1px solid ${T.border}`}}>
           <button onClick={step==="resoconti"
-            ? ()=>{
-                if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1);
-                else if(resoconti.length===1){ setStep("scegli-tipo"); setResoconti([]); setIndiceResoconto(0); onClose(); } // un solo lettore: niente confronto
-                else setStep("confronto");
-              }
+            ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else setStep("confronto"); }
             : step==="confronto"
               ? ()=>{
                   if(confrontoSalvato!==null){
