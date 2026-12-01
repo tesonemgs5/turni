@@ -291,13 +291,11 @@ export function estraiBox(probability, width, height, sourceWidth, sourceHeight)
       sum += probability[idx]; count++;
       if(x < minX) minX = x; if(x > maxX) maxX = x;
       if(y < minY) minY = y; if(y > maxY) maxY = y;
-      const neighbors = [x > 0 ? idx - 1 : -1, x < width - 1 ? idx + 1 : -1,
-        y > 0 ? idx - width : -1, y < height - 1 ? idx + width : -1];
-      for(const next of neighbors){
-        if(next >= 0 && !visited[next] && probability[next] >= threshold){
-          visited[next] = 1; stack.push(next);
-        }
-      }
+      // Vicini controllati uno a uno, senza creare un array per ogni pixel.
+      if(x > 0 && !visited[idx - 1] && probability[idx - 1] >= threshold){ visited[idx - 1] = 1; stack.push(idx - 1); }
+      if(x < width - 1 && !visited[idx + 1] && probability[idx + 1] >= threshold){ visited[idx + 1] = 1; stack.push(idx + 1); }
+      if(y > 0 && !visited[idx - width] && probability[idx - width] >= threshold){ visited[idx - width] = 1; stack.push(idx - width); }
+      if(y < height - 1 && !visited[idx + width] && probability[idx + width] >= threshold){ visited[idx + width] = 1; stack.push(idx + width); }
     }
     const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
     const score = sum / count;
@@ -387,6 +385,29 @@ function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, m
   return { tensor, width: paddedWidth };
 }
 
+// Paddle restituisce una "riga" per ogni casella di testo: data e turno di una stessa
+// riga di tabella arrivano separati. Qui le caselle con la stessa altezza vengono
+// riunite in una riga unica (da sinistra a destra), come fa Tesseract.
+export function raggruppaRighePaddle(lines){
+  const ordinate = [...lines].sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1));
+  const righe = [];
+  for(const line of ordinate){
+    const h = Math.max(1, line.bbox.y1 - line.bbox.y0);
+    const corrente = righe[righe.length - 1];
+    if(corrente){
+      const sovrapposizione = Math.min(corrente.y1, line.bbox.y1) - Math.max(corrente.y0, line.bbox.y0);
+      if(sovrapposizione > 0.5 * Math.min(h, Math.max(1, corrente.y1 - corrente.y0))){
+        corrente.voci.push(line);
+        corrente.y0 = Math.min(corrente.y0, line.bbox.y0);
+        corrente.y1 = Math.max(corrente.y1, line.bbox.y1);
+        continue;
+      }
+    }
+    righe.push({ y0: line.bbox.y0, y1: line.bbox.y1, voci: [line] });
+  }
+  return righe.map(r => r.voci.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(v => v.text).join(" "));
+}
+
 async function leggiPaddle(file, onProgress){
   const engine = await paddleEngine(onProgress);
   const image = await creaImmagine(file, 1600);
@@ -434,7 +455,7 @@ async function leggiPaddle(file, onProgress){
   for(const line of lines){
     words.push(...paroleDaRiga(line.text, line.bbox, line.confidence));
   }
-  return { text: lines.map(line => line.text).join("\n"), words };
+  return { text: raggruppaRighePaddle(lines).join("\n"), words };
 }
 
 // motore: "tesseract" | "paddle". onProgress(0-100) opzionale.

@@ -176,7 +176,7 @@ Regole: una riga per ogni turno. "data" in formato YYYY-MM-DD. "titolo" esattame
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:600,
       display:"flex",alignItems:"center",justifyContent:"center",padding:16}}
-      onClick={onClose}>
+      onClick={step==="resoconti" ? undefined : onClose}>
       <div style={{background:T.surface,borderRadius:16,width:"100%",maxWidth:400,
         maxHeight:"85vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.3)"}}
         onClick={e=>e.stopPropagation()}>
@@ -591,7 +591,7 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, initialFile=null, initialTipo=null}){
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, attesaPopup=false, chiuso=false, onAttivita, initialFile=null, initialTipo=null}){
   const [step, setStep] = useState(initialFile ? "upload" : "scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
   const [tipoTabella, setTipoTabella] = useState(initialTipo); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
@@ -607,6 +607,17 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   const [nRigheAggiunte, setNRigheAggiunte] = useState(0);
   const [motoreFase, setMotoreFase] = useState(null); // "parallelo" | null (JSON)
   const [esitoMotore, setEsitoMotore] = useState("");
+  // Stringa di avviso mostrata durante la lettura in background (nessuna finestra).
+  const [avvisoBackground, setAvvisoBackground] = useState("");
+  // Un resoconto per ogni lettore (testo PDF, Tesseract, Paddle), mostrati uno alla volta.
+  const [resoconti, setResoconti] = useState([]);
+  const [indiceResoconto, setIndiceResoconto] = useState(0);
+  // Esito dell'eliminazione di un'importazione (il tasto rosso deve dare un segno visibile).
+  const [messaggioElimina, setMessaggioElimina] = useState("");
+  // Avvisa l'app finche' c'e' lavoro o resoconti da mostrare: il dialogo non viene smontato.
+  const inAttivita = step==="ocr" || step==="lettura-pdf" || step==="resoconti";
+  useEffect(()=>{ onAttivita?.(inAttivita); }, [inAttivita]);
+  useEffect(()=>()=>{ onAttivita?.(false); }, []);
   // Doppio controllo del PDF COT: null | { stato:"ok" } | { stato:"diverso"|"nonverificato", differenze, motivo, turni }
   const [verificaCot, setVerificaCot] = useState(null);
   // Dettaglio dell'ultima importazione; i turni OCR senza modello sono esclusi
@@ -774,9 +785,14 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     await eseguiMotori(file);
   }
 
-  async function eseguiMotori(file, righePdf = []){
+  // Lettura in background, un passaggio dietro l'altro (mai in parallelo, per non
+  // saturare memoria e thread dell'app): 1 testo PDF (gia' fatto dal chiamante),
+  // 2 Tesseract, 3 PaddleOCR. Nessuna finestra, solo una stringa di avviso.
+  const respira = ()=>new Promise(r=>setTimeout(r, 60));
+
+  async function eseguiMotori(file, righePdf = [], haTesto = false){
     if(!file) return;
-    setMotoreFase("parallelo");
+    setMotoreFase("parallelo"); // etichetta storica: abilita il pannello dei motori nel riepilogo
     setErrore("");
     setEsitoMotore("");
     setStep("ocr");
@@ -789,72 +805,93 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     const aggiornaStatoMotore = (motore, aggiornamento) => {
       setStatoMotori(prev=>({...prev, [motore]:{...(prev?.[motore]||{}), ...aggiornamento}}));
     };
-    const risultati = await Promise.all(MOTORI_OCR.map(async motore=>{
-      aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
-      try{
-        const input = motore==="tesseract" ? await preprocessaImmagine(file) : file;
-        const risultato = await tentativoOCR(input, progresso=>aggiornaStatoMotore(motore, { progresso }), tipoTabella, motore);
-        aggiornaStatoMotore(motore, {
-          stato:risultato.righeElaborate.length ? "Completato" : "Nessun turno riconosciuto",
-          progresso:100,
-          righe:risultato.righeElaborate.length,
-        });
-        return { motore, righe:risultato.righeElaborate };
-      }catch(err){
-        segnalaErroreSoloLog(err, `OCR lettura foto (${NOME_MOTORE[motore]})`);
-        const msg = err && (err.isErroreRete || err.isErroreImport)
-          ? err.message
-          : `Errore durante la lettura della foto con ${NOME_MOTORE[motore]}.`;
-        aggiornaStatoMotore(motore, { stato:"Errore", progresso:100, errore:msg });
-        return { motore, righe:[], errore:msg };
+    const totale = MOTORI_OCR.length + (haTesto ? 1 : 0);
+    const risultati = [];
+    const elencoResoconti = [];
+    let totaleAggiunti = 0;
+    let esitoFinale = "riepilogo";
+    // Importa subito le righe di UN lettore (niente fusione tra lettori) e ne conserva il resoconto.
+    const importaPerLettore = async (chiave, righe, errore = "")=>{
+      let aggiunti = [], invariati = [], nonRiconosciuti = [], erroreImport = "";
+      if(righe.length){
+        try{
+          const nAgg = (await onConfirm(righe)) || 0;
+          totaleAggiunti += nAgg;
+          const d = leggiDettaglioImport();
+          aggiunti = d?.aggiunti || []; invariati = d?.invariati || []; nonRiconosciuti = d?.errori || [];
+        }catch(errImport){
+          segnalaErroreSoloLog(errImport, `Importazione turni letti da ${NOME_MOTORE[chiave]}`);
+          erroreImport = errImport?.message || "Non è stato possibile salvare i turni letti.";
+        }
       }
-    }));
-
-    const risultatiCompleti = [
-      ...(righePdf.length ? [{ motore:"pdf", righe:righePdf }] : []),
-      ...risultati,
-    ];
-    const { righe:righeDaImportare, conflitti } = unisciRigheOcr(risultatiCompleti, tipoTabella);
-    const motoriFalliti = risultati.filter(r=>r.errore);
-    let nImportati = 0;
-    if(righeDaImportare.length){
-      try{
-        nImportati = (await onConfirm(righeDaImportare)) || 0;
-      }catch(errImport){
-        segnalaErroreSoloLog(errImport, "Importazione dei turni rilevati da OCR");
-        setEsitoMotore(errImport?.message || "Non è stato possibile salvare i turni riconosciuti.");
-      }
-    }
-    setNRigheAggiunte(nImportati);
-    const dettaglio = leggiDettaglioImport();
-    setRisultatoImportOcr({
-      mancanti:[],
-      sospetti:[],
-      conflitti,
-      righeUniche:righeDaImportare.length,
-      motori:risultatiCompleti.map(r=>({ nome:NOME_MOTORE[r.motore], righe:r.righe.length, errore:r.errore || "" })),
-    });
-    const esito = motoriFalliti.length===MOTORI_OCR.length
-      ? "Nessuno dei due motori OCR è riuscito a completare la lettura."
-      : (motoriFalliti.length ? "Un motore OCR non ha completato la lettura; i risultati disponibili sono stati elaborati." : "");
-    setEsitoMotore(prev=>prev || esito);
-    try {
-      registraAttivita("Import foto (OCR)", `${nImportati} aggiunti, ${dettaglio?.invariati?.length||0} già presenti, ${conflitti} discordanti ignorati`, {
-        dettagli:[`Aggiunti: ${nImportati}`, `Già presenti: ${dettaglio?.invariati?.length||0}`, `Discordanze ignorate: ${conflitti}`, ...risultatiCompleti.map(r=>`${NOME_MOTORE[r.motore]}: ${r.errore || `${r.righe.length} turni letti`}`)],
-        origine:"Import foto (OCR)", esito:motoriFalliti.length===MOTORI_OCR.length ? "Errore" : "Completato"
+      elencoResoconti.push({
+        nome:NOME_MOTORE[chiave], trovati:righe.length, errore:errore || erroreImport,
+        aggiunti, invariati, nonRiconosciuti,
+        trovatiElenco:righe.map(r=>({ data:r.dateKey, titolo:modelli.find(m=>m.id===r.modelloId)?.titolo || "(modello?)" })),
       });
-    }catch{}
-    setStep("riepilogo");
+      try{
+        registraAttivita(`Import foto (${NOME_MOTORE[chiave]})`, `${aggiunti.length} aggiunti, ${invariati.length} già presenti, ${righe.length} letti`, {
+          dettagli:[`Letti: ${righe.length}`, `Aggiunti: ${aggiunti.length}`, `Già presenti (non riscritti): ${invariati.length}`,
+            ...aggiunti.map(a=>`Aggiunto: ${a.data ? fmtDataIT(a.data) : "?"} — ${a.titolo||""}`),
+            ...(errore||erroreImport ? [`Errore: ${errore||erroreImport}`] : [])],
+          origine:`Import foto (${NOME_MOTORE[chiave]})`, esito:(errore||erroreImport) ? "Errore" : "Completato"
+        });
+      }catch{}
+    };
+    try{
+      if(haTesto) await importaPerLettore("pdf", righePdf);
+      for(let i=0;i<MOTORI_OCR.length;i++){
+        const motore = MOTORI_OCR[i];
+        setAvvisoBackground(`Lettura PDF in corso… passo ${i+1+(haTesto?1:0)} di ${totale} · ${NOME_MOTORE[motore]}`);
+        aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
+        await respira();
+        try{
+          const input = motore==="tesseract" ? await preprocessaImmagine(file) : file;
+          const risultato = await tentativoOCR(input, progresso=>aggiornaStatoMotore(motore, { progresso }), tipoTabella, motore);
+          aggiornaStatoMotore(motore, {
+            stato:risultato.righeElaborate.length ? "Completato" : "Nessun turno riconosciuto",
+            progresso:100,
+            righe:risultato.righeElaborate.length,
+          });
+          risultati.push({ motore, righe:risultato.righeElaborate });
+          await importaPerLettore(motore, risultato.righeElaborate);
+        }catch(err){
+          segnalaErroreSoloLog(err, `OCR lettura foto (${NOME_MOTORE[motore]})`);
+          const msg = err && (err.isErroreRete || err.isErroreImport)
+            ? err.message
+            : `Errore durante la lettura della foto con ${NOME_MOTORE[motore]}.`;
+          aggiornaStatoMotore(motore, { stato:"Errore", progresso:100, errore:msg });
+          risultati.push({ motore, righe:[], errore:msg });
+          await importaPerLettore(motore, [], msg);
+        }
+        await respira();
+      }
+
+      const motoriFalliti = risultati.filter(r=>r.errore);
+      setNRigheAggiunte(totaleAggiunti);
+      setRisultatoImportOcr({ mancanti:[], sospetti:[], conflitti:0, righeUniche:0, motori:[] });
+      setResoconti(elencoResoconti);
+      setIndiceResoconto(0);
+      esitoFinale = "resoconti";
+      if(motoriFalliti.length===MOTORI_OCR.length) setEsitoMotore("Nessuno dei due motori OCR è riuscito a completare la lettura.");
+    }catch(errGenerale){
+      // Rete di sicurezza: un errore imprevisto non deve mai lasciare l'app in attesa.
+      segnalaErroreSoloLog(errGenerale, "Lettura PDF/foto in background");
+      setEsitoMotore(errGenerale?.message || "Lettura non completata.");
+    }finally{
+      setAvvisoBackground("");
+      setStep(esitoFinale);
+    }
   }
 
   // Disegna il PDF in un'immagine e avvia entrambi i motori OCR in parallelo.
-  async function avviaOcrDaPdf(file, righePdf = []){
+  async function avviaOcrDaPdf(file, righePdf = [], haTesto = false){
     setErrore("");
     setEsitoMotore("");
     setStep("lettura-pdf");
+    let immagine;
     try{
-      const immagine = await renderPdfInImmagine(file);
-      setImgPreviewUrl(URL.createObjectURL(immagine));
+      immagine = await renderPdfInImmagine(file);
     }catch(errRender){
       segnalaErroreSoloLog(errRender, "Disegno del PDF in immagine");
       if(righePdf.length){
@@ -879,13 +916,14 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       }
       return;
     }
-    await eseguiMotori(immagine, righePdf);
+    await eseguiMotori(immagine, righePdf, haTesto);
   }
 
   async function handleFilePdf(file){
     setMotoreFase(null);
     setEsitoMotore("");
     setErrore("");
+    setAvvisoBackground("Lettura PDF in corso… passo 1 di 3 · testo PDF");
     setStep("lettura-pdf");
 
     // I turni letti dal testo PDF vengono consolidati con i risultati OCR
@@ -900,7 +938,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
             if(!mod) continue;
             righeLocali.push({ dateKey: t.data, modelloId: mod.id });
           }
-          await avviaOcrDaPdf(file, righeLocali);
+          await avviaOcrDaPdf(file, righeLocali, true);
           return;
         }
       }catch(errPdf){
@@ -949,9 +987,13 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   useEffect(()=>{
     if(!initialFile || fileCondivisoGestito.current) return;
     fileCondivisoGestito.current = true;
-    setImgPreviewUrl(initialFile.type.startsWith("image/") ? URL.createObjectURL(initialFile) : null);
-    if(initialFile.type === "application/pdf") handleFilePdf(initialFile);
-    else if(initialFile.type.startsWith("image/")) handleFile(initialFile);
+    const nomeFile = String(initialFile.name || "").toLowerCase();
+    const mime = initialFile.type || "";
+    const isPdf = mime === "application/pdf" || nomeFile.endsWith(".pdf");
+    const isImage = mime.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|tif{1,2})$/i.test(nomeFile);
+    setImgPreviewUrl(isImage ? URL.createObjectURL(initialFile) : null);
+    if(isPdf) handleFilePdf(initialFile);
+    else if(isImage) handleFile(initialFile);
     else setErrore("Per leggere turni personali o Stella, condividi un PDF o un’immagine.");
   }, [initialFile]);
 
@@ -1223,12 +1265,26 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
     return true;
   }
 
-
+  // Durante la lettura: nessuna finestra, solo una stringa che non blocca l'app.
+  if(step==="ocr"||step==="lettura-pdf"){
+    return (
+      <div style={{position:"fixed",top:"env(safe-area-inset-top, 0px)",left:0,right:0,zIndex:690,
+        display:"flex",justifyContent:"center",pointerEvents:"none",padding:"6px 12px"}}>
+        <div style={{background:"rgba(0,0,0,0.78)",color:"#fff",fontSize:12,fontWeight:700,
+          borderRadius:12,padding:"6px 12px",maxWidth:"100%"}}>
+          {avvisoBackground||"Lettura PDF in corso…"}
+        </div>
+      </div>
+    );
+  }
+  // L'esito aspetta che l'utente chiuda i popup precedenti (errori in coda).
+  if((step==="riepilogo"||step==="resoconti") && attesaPopup) return null;
+  if(chiuso && step!=="resoconti") return null;
 
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:700,
       display:"flex",alignItems:"center",justifyContent:"center",padding:16}}
-      onClick={step==="ocr"||step==="lettura-pdf" ? undefined : onClose}>
+      onClick={onClose}>
       <div style={{background:T.surface,borderRadius:16,width:"100%",maxWidth:420,maxHeight:"85vh",
         display:"flex",flexDirection:"column",boxShadow:"0 8px 32px rgba(0,0,0,0.3)"}}
         onClick={e=>e.stopPropagation()}>
@@ -1247,6 +1303,9 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
 
         <div style={{flex:1,overflowY:"auto",padding:16}}>
 
+          {messaggioElimina&&(
+            <div style={{background:"#f1f5f9",border:"1px solid #cbd5e1",borderRadius:10,padding:"8px 12px",marginBottom:10,fontSize:13,fontWeight:800,color:"#000"}}>{messaggioElimina}</div>
+          )}
           {step==="scegli-tipo"&&(
             <div>
               <div style={{fontSize:13,color:"#1a1a1a",fontWeight:700,marginBottom:14}}>
@@ -1292,7 +1351,18 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
                 return (
                   <ConfermaEliminazione T={T}
                     testo={`Eliminare tutti i ${imp.count} eventi di questa importazione (dal ${fmtDataIT(imp.minDate)} al ${fmtDataIT(imp.maxDate)})?`}
-                    onConferma={()=>{setConfermaEliminaImportId(null);onDeleteImport(imp.importId, imp.calendarId);}}
+                    onConferma={async()=>{
+                      setConfermaEliminaImportId(null);
+                      setMessaggioElimina("⏳ Eliminazione in corso…");
+                      try{
+                        const n = await onDeleteImport(imp.importId, imp.calendarId);
+                        setMessaggioElimina(`✅ Eliminati ${typeof n==="number" ? n : imp.count} eventi dal calendario`);
+                      }catch(errElimina){
+                        segnalaErroreSoloLog(errElimina, "Eliminazione importazione");
+                        setMessaggioElimina("⚠️ Eliminazione non riuscita: vedi il Log");
+                      }
+                      setTimeout(()=>setMessaggioElimina(""), 6000);
+                    }}
                     onAnnulla={()=>setConfermaEliminaImportId(null)}/>
                 );
               })()}
@@ -1439,6 +1509,30 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
             </div>
           )}
 
+          {step==="resoconti"&&resoconti[indiceResoconto]&&(()=>{
+            const r = resoconti[indiceResoconto];
+            return (
+              <div style={{textAlign:"left"}}>
+                <div style={{fontSize:12,color:"#555",fontWeight:800,marginBottom:6}}>
+                  Lettore {indiceResoconto+1} di {resoconti.length}
+                </div>
+                <div style={{fontSize:16,fontWeight:900,color:"#000",marginBottom:10}}>{r.nome}</div>
+                {r.errore&&<div style={{fontSize:13,color:"#b91c1c",fontWeight:700,marginBottom:8}}>⚠️ {r.errore}</div>}
+                {!r.errore&&r.trovati===0&&<div style={{fontSize:13,color:"#92400e",fontWeight:700,marginBottom:8}}>Non ha letto nessun turno.</div>}
+                <div style={{fontSize:14,color:"#000",lineHeight:1.7,marginBottom:10}}>
+                  Turni trovati: <strong>{r.trovati}</strong><br/>
+                  ✅ Aggiunti al calendario: <strong>{r.aggiunti.length}</strong><br/>
+                  ⏸️ Non aggiunti perché già presenti: <strong>{r.invariati.length}</strong><br/>
+                  ⚠️ Non aggiunti perché non riconosciuti: <strong>{r.nonRiconosciuti.length}</strong>
+                </div>
+                <ElencoGiorni titolo="✅ Aggiunti" lista={r.aggiunti} aperto/>
+                <ElencoGiorni titolo="⏸️ Non aggiunti: già presenti nel calendario" lista={r.invariati} aperto/>
+                <ElencoGiorni titolo="⚠️ Non aggiunti: non riconosciuti" lista={r.nonRiconosciuti} aperto/>
+                <ElencoGiorni titolo="📋 Tutti i turni trovati da questo lettore" lista={r.trovatiElenco}/>
+              </div>
+            );
+          })()}
+
           {step==="riepilogo"&&(
             <div style={{textAlign:"left",padding:"24px 20px"}}>
               <div style={{textAlign:"center"}}>
@@ -1472,12 +1566,23 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
               </div>
 
                 {risultatoImportOcr?.motori?.length>0&&(
-                  <div style={{marginTop:12,background:"#fff",border:"1px solid #ddd",borderRadius:10,padding:10}}>
+                  <div style={{marginTop:12}}>
                     {risultatoImportOcr.motori.map(m=>(
-                      <div key={m.nome} style={{fontSize:12,color:m.errore?"#b91c1c":"#1a1a1a",padding:"4px 0"}}>
-                        <strong>{m.nome}:</strong>{" "}
-                        {m.errore ? m.errore : `${m.righe} turni riconosciuti`}
-                      </div>
+                      <details key={m.nome} open style={{marginBottom:8,background:"#fff",border:"1px solid #ddd",borderRadius:10,padding:"8px 10px"}}>
+                        <summary style={{cursor:"pointer",fontWeight:800,fontSize:13,color:m.errore?"#b91c1c":"#000"}}>
+                          {m.nome}: {m.errore ? "errore" : `${m.righe} turni letti`}
+                        </summary>
+                        <div style={{maxHeight:200,overflowY:"auto",marginTop:6}}>
+                          {m.errore && <div style={{fontSize:12,color:"#b91c1c",padding:"4px 0"}}>{m.errore}</div>}
+                          {!m.errore && m.righe===0 && <div style={{fontSize:12,color:"#92400e",padding:"4px 0"}}>Non ha letto nessun turno.</div>}
+                          {(m.turni||[]).map((x,i)=>(
+                            <div key={i} style={{fontSize:13,color:"#000",padding:"4px 0",borderBottom:i<m.turni.length-1?"1px solid #eee":"none"}}>
+                              {fmtDataIT(x.data)} — {x.titolo}
+                              {x.solo && <span style={{color:"#b45309",fontWeight:700}}> ⚠️ letto solo da questo motore</span>}
+                            </div>
+                          ))}
+                        </div>
+                      </details>
                     ))}
                     {risultatoImportOcr.conflitti>0&&(
                       <div style={{fontSize:12,color:"#92400e",marginTop:6}}>
@@ -1611,11 +1716,11 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
         </div>
 
         <div style={{display:"flex",gap:8,padding:16,borderTop:`1px solid ${T.border}`}}>
-          <button onClick={onClose} disabled={step==="ocr"||step==="lettura-pdf"}
+          <button onClick={step==="resoconti" ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else { setStep("scegli-tipo"); setResoconti([]); setIndiceResoconto(0); onClose(); } } : onClose} disabled={step==="ocr"||step==="lettura-pdf"}
             style={{flex:1,background:T.s2,border:`1px solid ${T.border}`,borderRadius:10,
               color:"#444444",padding:"10px 0",cursor:step==="ocr"||step==="lettura-pdf"?"not-allowed":"pointer",
               opacity:step==="ocr"||step==="lettura-pdf"?0.55:1,fontWeight:700,fontSize:12}}>
-            {step==="ocr"||step==="lettura-pdf"?"Elaborazione in corso…":"Annulla"}
+            {step==="ocr"||step==="lettura-pdf"?"Elaborazione in corso…":(step==="resoconti"?"OK":"Annulla")}
           </button>
         </div>
       </div>

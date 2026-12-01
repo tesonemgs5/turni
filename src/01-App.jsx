@@ -180,7 +180,7 @@ function AppInterno({ session }){
     autocompleteValori, setAutocompleteValori, showEditFasciaColor, setShowEditFasciaColor, rotazioni, setRotazioni,
     showRotForm, setShowRotForm, editRotazione, setEditRotazione, rotForm, setRotForm,
     showRotDetail, setShowRotDetail, showApplyRotDialog, setShowApplyRotDialog, showDeleteRotEvtDialog, setShowDeleteRotEvtDialog,
-    showImportaFotoDialog, setShowImportaFotoDialog, showImportaTurniJsonDialog, setShowImportaTurniJsonDialog, showModelloPicker, setShowModelloPicker,
+    showImportaFotoDialog, setShowImportaFotoDialog, importFotoAttivo, setImportFotoAttivo, showImportaTurniJsonDialog, setShowImportaTurniJsonDialog, showModelloPicker, setShowModelloPicker,
     quickModeModello, setQuickModeModello, showRotazionePicker, setShowRotazionePicker, dragSrcId, dragTargetId,
     touchSrcId, touchTargetId, touchStartX, touchStartY, prevGrid, modelliScrollRef,
     autoScrollRAF, autoScrollSpeed, dragOverId, setDragOverId, draggingId, setDraggingId,
@@ -932,8 +932,10 @@ function AppInterno({ session }){
           </div>
         </div>
       )}
-      {(showImportaFotoDialog || ["personale","stella"].includes(importazioneCondivisa?.tipo)) && (
-        <ImportaFotoDialog T={T} accent={accent} dark={dark}
+      {(showImportaFotoDialog || importFotoAttivo || ["personale","stella"].includes(importazioneCondivisa?.tipo)) && (
+        <ImportaFotoDialog T={T}
+          chiuso={!showImportaFotoDialog}
+          onAttivita={setImportFotoAttivo} accent={accent} dark={dark}
           modelliPersonali={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calPersonaleId)}
           modelliStella={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calStellaId)}
           nomeCalPersonale={store.calendars.find(c=>c.id===calPersonaleId)?.name||"(non trovato)"}
@@ -945,12 +947,13 @@ function AppInterno({ session }){
           initialFile={importazioneCondivisa?.file}
           initialTipo={importazioneCondivisa?.tipo}
           onClose={()=>{setShowImportaFotoDialog(false);setImportazioneCondivisa(null);}}
+          attesaPopup={codaErrori.length>0}
           onConfirm={async(righeValide, tipoTabella)=>{
             const n = await importaEventiSingoli(righeValide, tipoTabella);
             return n;
           }}
           onDeleteImport={async(importId, calendarId)=>{
-            await delTuttiEventiImport(importId, calendarId);
+            return await delTuttiEventiImport(importId, calendarId);
           }}/>
       )}
       {(showImportaTurniJsonDialog || importazioneCondivisa?.tipo==="json") && (
