@@ -126,6 +126,7 @@ export function useAppCore(session){
   // precedente e crearne un secondo doppione invece di aggiornare quello
   // già presente. Stesso pattern già usato per modelliRef qui sotto.
   useEffect(()=>{ storeRef.current = store; storeReactRef.current = store; }, [store]);
+  const [loading, setLoading] = useState(true);
   const allarmiLoggatiRef = useRef(new Set());
   useEffect(()=>registraListenerAllarmiDati(lista=>{
     for(const a of (lista||[])){
@@ -160,7 +161,6 @@ export function useAppCore(session){
     document.addEventListener("visibilitychange", alRitorno);
     return ()=>{ clearTimeout(t); document.removeEventListener("visibilitychange", alRitorno); };
   }, []);
-  const [loading, setLoading] = useState(true);
   const [riordinaDopoCache, setRiordinaDopoCache] = useState(false);
   const [year,  setYear]  = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth());
