@@ -8,7 +8,7 @@ import { ConfermaEliminazione } from "./05-Comuni";
 import { leggiPdfCalendarioTurni, renderPdfInImmagine } from "./14-pdf-turni";
 import { leggiPdfCotStella } from "./30-pdf-cot";
 import { riconosciInizioRiga, trovaGiorniInTesto } from "./39-formato-giorno";
-import { contieneFraseIntera, leggiConMotore, MOTORI_OCR, unisciRigheOcr } from "./35-ocr-motori";
+import { contieneFraseIntera, leggiConMotore, MOTORI_OCR, unisciRigheOcr, confrontaResocontiLettori, filtraRigheOcrConTestoPdf } from "./35-ocr-motori";
 
 // ═══════════════════════════════════════════════════════════════
 // importTurni.jsx — Dialog di importazione turni: da JSON e da
@@ -36,7 +36,7 @@ function ElencoGiorni({ titolo, lista, aperto=false }) {
 }
 
 // Elenco preciso dei turni di un'importazione (si apre toccando la riga).
-function DettaglioImport({ imp, T, titolo }) {
+function DettaglioImport({ imp, T, titolo, onApriConfronto }) {
   return (
     <details style={{flex:1,minWidth:0}}>
       <summary style={{cursor:"pointer",listStyle:"none"}}>
@@ -50,6 +50,13 @@ function DettaglioImport({ imp, T, titolo }) {
           <div key={i} style={{fontSize:11,color:T.text,padding:"2px 0"}}>{fmtDataIT(e.d)} — {e.l||"(senza nome)"}</div>
         ))}
       </div>
+      {Array.isArray(imp.confrontoLettori)&&onApriConfronto&&(
+        <button type="button" onClick={()=>onApriConfronto(imp.confrontoLettori)}
+          style={{marginTop:8,background:"transparent",border:`1px solid ${T.border}`,borderRadius:8,
+            color:T.text,padding:"6px 9px",cursor:"pointer",fontSize:11,fontWeight:700}}>
+          Apri confronto lettori
+        </button>
+      )}
     </details>
   );
 }
@@ -591,8 +598,8 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, attesaPopup=false, chiuso=false, onAttivita, initialFile=null, initialTipo=null}){
-  const [step, setStep] = useState(initialFile ? "upload" : "scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, onSalvaConfronto, attesaPopup=false, chiuso=false, onAttivita, initialFile=null, initialTipo=null}){
+  const [step, setStep] = useState(initialFile ? "upload" : "scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo | resoconti | confronto
   const [tipoTabella, setTipoTabella] = useState(initialTipo); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
   const modelli = (tipoTabella==="stella" ? modelliStella : modelliPersonali) || [];
@@ -612,10 +619,12 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   // Un resoconto per ogni lettore (testo PDF, Tesseract, Paddle), mostrati uno alla volta.
   const [resoconti, setResoconti] = useState([]);
   const [indiceResoconto, setIndiceResoconto] = useState(0);
+  const [confrontoSalvato, setConfrontoSalvato] = useState(null);
+  const [stepRitornoConfronto, setStepRitornoConfronto] = useState("scegli-tipo");
   // Esito dell'eliminazione di un'importazione (il tasto rosso deve dare un segno visibile).
   const [messaggioElimina, setMessaggioElimina] = useState("");
   // Avvisa l'app finche' c'e' lavoro o resoconti da mostrare: il dialogo non viene smontato.
-  const inAttivita = step==="ocr" || step==="lettura-pdf" || step==="resoconti";
+  const inAttivita = step==="ocr" || step==="lettura-pdf" || step==="resoconti" || step==="confronto";
   useEffect(()=>{ onAttivita?.(inAttivita); }, [inAttivita]);
   useEffect(()=>()=>{ onAttivita?.(false); }, []);
   // Doppio controllo del PDF COT: null | { stato:"ok" } | { stato:"diverso"|"nonverificato", differenze, motivo, turni }
@@ -811,14 +820,16 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     let totaleAggiunti = 0;
     let esitoFinale = "riepilogo";
     // Importa subito le righe di UN lettore (niente fusione tra lettori) e ne conserva il resoconto.
-    const importaPerLettore = async (chiave, righe, errore = "")=>{
+    const importaPerLettore = async (chiave, righe, errore = "", righeImportabili = righe, esclusePdf = [])=>{
       let aggiunti = [], invariati = [], nonRiconosciuti = [], erroreImport = "";
-      if(righe.length){
+      let importId = null;
+      if(righeImportabili.length){
         try{
-          const nAgg = (await onConfirm(righe)) || 0;
+          const nAgg = (await onConfirm(righeImportabili)) || 0;
           totaleAggiunti += nAgg;
           const d = leggiDettaglioImport();
           aggiunti = d?.aggiunti || []; invariati = d?.invariati || []; nonRiconosciuti = d?.errori || [];
+          if(aggiunti.length) importId = d?.importId || null;
         }catch(errImport){
           segnalaErroreSoloLog(errImport, `Importazione turni letti da ${NOME_MOTORE[chiave]}`);
           erroreImport = errImport?.message || "Non è stato possibile salvare i turni letti.";
@@ -827,12 +838,14 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       elencoResoconti.push({
         nome:NOME_MOTORE[chiave], trovati:righe.length, errore:errore || erroreImport,
         aggiunti, invariati, nonRiconosciuti,
+        esclusePdf, importId,
         trovatiElenco:righe.map(r=>({ data:r.dateKey, titolo:modelli.find(m=>m.id===r.modelloId)?.titolo || "(modello?)" })),
       });
       try{
         registraAttivita(`Import foto (${NOME_MOTORE[chiave]})`, `${aggiunti.length} aggiunti, ${invariati.length} già presenti, ${righe.length} letti`, {
           dettagli:[`Letti: ${righe.length}`, `Aggiunti: ${aggiunti.length}`, `Già presenti (non riscritti): ${invariati.length}`,
             ...aggiunti.map(a=>`Aggiunto: ${a.data ? fmtDataIT(a.data) : "?"} — ${a.titolo||""}`),
+            ...esclusePdf.map(a=>`Escluso perché discordante dal testo PDF: ${a.data ? fmtDataIT(a.data) : "?"} — ${a.titolo||""}`),
             ...(errore||erroreImport ? [`Errore: ${errore||erroreImport}`] : [])],
           origine:`Import foto (${NOME_MOTORE[chiave]})`, esito:(errore||erroreImport) ? "Errore" : "Completato"
         });
@@ -854,7 +867,17 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
             righe:risultato.righeElaborate.length,
           });
           risultati.push({ motore, righe:risultato.righeElaborate });
-          await importaPerLettore(motore, risultato.righeElaborate);
+          const usaTestoPdfComeRiferimento = haTesto && righePdf.length>0 && tipoTabella==="personale";
+          const righeImportabili = usaTestoPdfComeRiferimento
+            ? filtraRigheOcrConTestoPdf(risultato.righeElaborate, righePdf)
+            : risultato.righeElaborate;
+          const esclusePdf = usaTestoPdfComeRiferimento
+            ? risultato.righeElaborate.filter(r=>!righeImportabili.includes(r)).map(r=>({
+              data:r.dateKey,
+              titolo:modelli.find(m=>m.id===r.modelloId)?.titolo || "(modello?)",
+            }))
+            : [];
+          await importaPerLettore(motore, risultato.righeElaborate, "", righeImportabili, esclusePdf);
         }catch(err){
           segnalaErroreSoloLog(err, `OCR lettura foto (${NOME_MOTORE[motore]})`);
           const msg = err && (err.isErroreRete || err.isErroreImport)
@@ -868,6 +891,26 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       }
 
       const motoriFalliti = risultati.filter(r=>r.errore);
+      const confronto = confrontaResocontiLettori(elencoResoconti);
+      const normalizzaTitolo = valore => String(valore||"").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+      const importazionePdfEsistente = haTesto && righePdf.length>0 && tipoTabella==="personale"
+        ? (importsRecenti||[]).find(imp=>{
+          if(imp.count!==righePdf.length || (imp.calName&&imp.calName!==nomeCalPersonale)) return false;
+          const presenti = new Set((imp.eventi||[]).map(ev=>
+            `${ev.d}|${normalizzaTitolo(ev.l)}`));
+          return righePdf.every(r=>{
+            const modello = modelli.find(m=>m.id===r.modelloId);
+            return presenti.has(`${r.dateKey}|${normalizzaTitolo(modello?.titolo)}`)
+              || presenti.has(`${r.dateKey}|${normalizzaTitolo(modello?.label)}`);
+          });
+        })
+        : null;
+      const importIdPdfNuovo = elencoResoconti.find(r=>r.nome===NOME_MOTORE.pdf&&r.importId)?.importId;
+      const importIdConfronto = importazionePdfEsistente?.importId
+        || importIdPdfNuovo
+        || (!haTesto ? elencoResoconti.find(r=>r.importId)?.importId : null);
+      if(importIdConfronto&&onSalvaConfronto) await onSalvaConfronto(importIdConfronto, confronto);
       setNRigheAggiunte(totaleAggiunti);
       setRisultatoImportOcr({ mancanti:[], sospetti:[], conflitti:0, righeUniche:0, motori:[] });
       setResoconti(elencoResoconti);
@@ -1278,13 +1321,13 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
     );
   }
   // L'esito aspetta che l'utente chiuda i popup precedenti (errori in coda).
-  if((step==="riepilogo"||step==="resoconti") && attesaPopup) return null;
-  if(chiuso && step!=="resoconti") return null;
+  if((step==="riepilogo"||step==="resoconti"||step==="confronto") && attesaPopup) return null;
+  if(chiuso && step!=="resoconti" && step!=="confronto") return null;
 
   return (
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:700,
       display:"flex",alignItems:"center",justifyContent:"center",padding:16}}
-      onClick={onClose}>
+      onClick={step==="resoconti"||step==="confronto" ? undefined : onClose}>
       <div style={{background:T.surface,borderRadius:16,width:"100%",maxWidth:420,maxHeight:"85vh",
         display:"flex",flexDirection:"column",boxShadow:"0 8px 32px rgba(0,0,0,0.3)"}}
         onClick={e=>e.stopPropagation()}>
@@ -1338,7 +1381,12 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
                   {importsRecenti.map(imp=>(
                     <div key={imp.calendarId+"|"+imp.importId} style={{display:"flex",alignItems:"center",justifyContent:"space-between",
                       padding:"10px 0",borderBottom:`1px solid ${T.border}`}}>
-                      <DettaglioImport imp={imp} T={T} titolo={`${imp.count} eventi${imp.calName?` — ${imp.calName}`:""}`}/>
+                      <DettaglioImport imp={imp} T={T} titolo={`${imp.count} eventi${imp.calName?` — ${imp.calName}`:""}`}
+                        onApriConfronto={report=>{
+                          setStepRitornoConfronto(step);
+                          setConfrontoSalvato(report);
+                          setStep("confronto");
+                        }}/>
                       <button onClick={()=>setConfermaEliminaImportId(imp.calendarId+"|"+imp.importId)}
                         style={{background:"none",border:"none",color:"#ef4444",fontSize:18,cursor:"pointer",padding:4}}>🗑️</button>
                     </div>
@@ -1523,12 +1571,46 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
                   Turni trovati: <strong>{r.trovati}</strong><br/>
                   ✅ Aggiunti al calendario: <strong>{r.aggiunti.length}</strong><br/>
                   ⏸️ Non aggiunti perché già presenti: <strong>{r.invariati.length}</strong><br/>
-                  ⚠️ Non aggiunti perché non riconosciuti: <strong>{r.nonRiconosciuti.length}</strong>
+                  ⚠️ Non aggiunti perché non riconosciuti: <strong>{r.nonRiconosciuti.length}</strong><br/>
+                  ⛔ Scartati perché discordanti dal testo PDF: <strong>{r.esclusePdf.length}</strong>
                 </div>
                 <ElencoGiorni titolo="✅ Aggiunti" lista={r.aggiunti} aperto/>
                 <ElencoGiorni titolo="⏸️ Non aggiunti: già presenti nel calendario" lista={r.invariati} aperto/>
                 <ElencoGiorni titolo="⚠️ Non aggiunti: non riconosciuti" lista={r.nonRiconosciuti} aperto/>
+                <ElencoGiorni titolo="⛔ Non importati: discordanti dal testo PDF" lista={r.esclusePdf}/>
                 <ElencoGiorni titolo="📋 Tutti i turni trovati da questo lettore" lista={r.trovatiElenco}/>
+              </div>
+            );
+          })()}
+
+          {step==="confronto"&&(()=>{
+            const differenze = confrontoSalvato ?? confrontaResocontiLettori(resoconti);
+            return (
+              <div style={{textAlign:"left",padding:"18px 16px"}}>
+                <div style={{fontSize:16,fontWeight:900,color:"#000",marginBottom:6}}>
+                  Differenze tra i lettori
+                </div>
+                <div style={{fontSize:12,color:"#555",marginBottom:12}}>
+                  Mostro solo le date in cui almeno un lettore ha trovato risultati diversi.
+                </div>
+                {differenze.length===0 ? (
+                  <div style={{fontSize:13,color:"#166534",fontWeight:700}}>
+                    Nessuna differenza tra i risultati disponibili.
+                  </div>
+                ) : differenze.map(d=>(
+                  <div key={d.data} style={{padding:"10px 0",borderTop:"1px solid #ddd"}}>
+                    <div style={{fontSize:14,fontWeight:900,color:"#000",marginBottom:5}}>{fmtDataIT(d.data)}</div>
+                    {d.lettori.map(lettore=>(
+                      <div key={lettore.nome} style={{fontSize:12,color:"#222",lineHeight:1.55}}>
+                        <strong>{lettore.nome}:</strong>{" "}
+                        {lettore.turni.length
+                          ? lettore.turni.join(", ")
+                          : lettore.errore ? `lettura non completata (${lettore.errore})` : "nessun turno letto"}
+                        {lettore.turni.length>0&&lettore.errore ? ` — ${lettore.errore}` : ""}
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </div>
             );
           })()}
@@ -1716,11 +1798,22 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
         </div>
 
         <div style={{display:"flex",gap:8,padding:16,borderTop:`1px solid ${T.border}`}}>
-          <button onClick={step==="resoconti" ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else { setStep("scegli-tipo"); setResoconti([]); setIndiceResoconto(0); onClose(); } } : onClose} disabled={step==="ocr"||step==="lettura-pdf"}
+          <button onClick={step==="resoconti"
+            ? ()=>{ if(indiceResoconto<resoconti.length-1) setIndiceResoconto(indiceResoconto+1); else setStep("confronto"); }
+            : step==="confronto"
+              ? ()=>{
+                  if(confrontoSalvato!==null){
+                    setConfrontoSalvato(null);
+                    setStep(stepRitornoConfronto);
+                  }else{
+                    setStep("scegli-tipo"); setResoconti([]); setIndiceResoconto(0); onClose();
+                  }
+                }
+              : onClose} disabled={step==="ocr"||step==="lettura-pdf"}
             style={{flex:1,background:T.s2,border:`1px solid ${T.border}`,borderRadius:10,
               color:"#444444",padding:"10px 0",cursor:step==="ocr"||step==="lettura-pdf"?"not-allowed":"pointer",
               opacity:step==="ocr"||step==="lettura-pdf"?0.55:1,fontWeight:700,fontSize:12}}>
-            {step==="ocr"||step==="lettura-pdf"?"Elaborazione in corso…":(step==="resoconti"?"OK":"Annulla")}
+            {step==="ocr"||step==="lettura-pdf"?"Elaborazione in corso…":(step==="resoconti"||step==="confronto"?"OK":"Annulla")}
           </button>
         </div>
       </div>

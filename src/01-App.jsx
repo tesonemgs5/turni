@@ -954,7 +954,8 @@ function AppInterno({ session }){
           }}
           onDeleteImport={async(importId, calendarId)=>{
             return await delTuttiEventiImport(importId, calendarId);
-          }}/>
+          }}
+          onSalvaConfronto={(importId, confronto)=>C.salvaConfrontoImportazione(importId, confronto)}/>
       )}
       {(showImportaTurniJsonDialog || importazioneCondivisa?.tipo==="json") && (
         <ImportaTurniJsonDialog T={T} accent={accent} dark={dark}

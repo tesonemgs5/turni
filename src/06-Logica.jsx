@@ -3278,7 +3278,18 @@ export function useAppCore(session){
     if(!customUrl) return "⚠️ Sheets non configurato";
     if(!isInitialized.current) return;
     try {
-      await postSheets(customUrl, { secret: customSecret, action:"save", events, calendars, userId });
+      const eventiPerSheets = Object.fromEntries(Object.entries(events||{}).map(([dateKey, byCalendar])=>[
+        dateKey,
+        Object.fromEntries(Object.entries(byCalendar||{}).map(([calendarId, lista])=>[
+          calendarId,
+          (lista||[]).map(evento=>{
+            const eventoPerSheets = { ...evento };
+            delete eventoPerSheets.confrontoLettori;
+            return eventoPerSheets;
+          }),
+        ])),
+      ]));
+      await postSheets(customUrl, { secret: customSecret, action:"save", events:eventiPerSheets, calendars, userId });
       await postSheets(customUrl, { secret: customSecret, action:"save_modelli", modelli: ordinaModelliPerCalendari(modelliToSave, calendars).map(m=>({
         ...m,
         fine: (m.tempo==="6h15"||m.tempo==="6h 15m")&&m.inizio ? calcFine6h15(m.inizio) : (m.tempo==="6h30"||m.tempo==="6h 30m")&&m.inizio ? calcFine6h30(m.inizio) : m.fine||"",
@@ -5251,6 +5262,7 @@ const importsRecenti = useMemo(()=>{
         if(!ev.importId) continue;
         const k = cid+"|"+ev.importId;
         if(!gruppi[k]) gruppi[k] = { importId: ev.importId, calendarId: cid, count:0, minDate:dateKey, maxDate:dateKey, eventi:[] };
+        if(Array.isArray(ev.confrontoLettori)) gruppi[k].confrontoLettori = ev.confrontoLettori;
         gruppi[k].count++;
         gruppi[k].eventi.push({ d: dateKey, l: ev.label||"" });
         if(dateKey < gruppi[k].minDate) gruppi[k].minDate = dateKey;
@@ -7618,6 +7630,24 @@ const importsRecenti = useMemo(()=>{
     return idsLocali.length;
   }
 
+  function salvaConfrontoImportazione(importId, confrontoLettori){
+    if(!importId || !Array.isArray(confrontoLettori)) throw new Error("Confronto lettori non valido.");
+    const ns = JSON.parse(JSON.stringify(storeRef.current||store));
+    let trovato = false;
+    for(const calMap of Object.values(ns.events||{})){
+      for(const lista of Object.values(calMap||{})){
+        for(const evento of (lista||[])){
+          if(evento.importId===importId){
+            evento.confrontoLettori = confrontoLettori;
+            trovato = true;
+          }
+        }
+      }
+    }
+    if(!trovato) throw new Error("Importazione non trovata: impossibile salvare il confronto lettori.");
+    setStore(ns);
+  }
+
   async function importaEventiSingoli(righe, tipoTabella=null){
     return importProtetto(()=>importaEventiSingoliInterno(righe, tipoTabella));
   }
@@ -9374,6 +9404,7 @@ const importsRecenti = useMemo(()=>{
     sincronizzaEventiProtrazione,
     importaTurniPdfJson,
     delTuttiEventiImport,
+    salvaConfrontoImportazione,
     importaEventiSingoli,
     applyRotazione,
     getReportRange,

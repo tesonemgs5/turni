@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { paroleDaBlocchi, leggiConMotore, MOTORI_OCR, righeDaDizionarioDictionary,
   decodificaCTC, paroleDaRiga, sha256Hex, MODELLI_SHA256, dimensioneDetezione,
-  estraiBox, contieneFraseIntera, unisciRigheOcr, raggruppaRighePaddle } from "../src/35-ocr-motori.js";
+  estraiBox, contieneFraseIntera, unisciRigheOcr, raggruppaRighePaddle,
+  confrontaResocontiLettori, filtraRigheOcrConTestoPdf } from "../src/35-ocr-motori.js";
 
 test("paroleDaBlocchi appiattisce blocks > paragraphs > lines > words", () => {
   const blocks = [
@@ -94,4 +95,41 @@ test("Paddle: le caselle sulla stessa altezza diventano una riga sola, da sinist
     box(10, 150, 60, 170, "Giovedì 3"), box(200, 151, 300, 171, "NOTTE"),
   ]);
   assert.deepEqual(righe, ["Martedì 1 PRIMO", "Giovedì 3 NOTTE"]);
+});
+
+test("il confronto OCR mostra solo date discordanti e identifica il risultato di ogni lettore", () => {
+  const differenze = confrontaResocontiLettori([
+    { nome:"Testo PDF", trovatiElenco:[
+      { data:"2026-12-01", titolo:"Primo" },
+      { data:"2026-12-02", titolo:"Secondo" },
+    ] },
+    { nome:"Tesseract", trovatiElenco:[
+      { data:"2026-12-01", titolo:"Primo" },
+      { data:"2026-12-02", titolo:"Primo" },
+    ] },
+    { nome:"PaddleOCR", trovatiElenco:[
+      { data:"2026-12-01", titolo:"Primo" },
+    ] },
+  ]);
+  assert.deepEqual(differenze, [{
+    data:"2026-12-02",
+    lettori:[
+      { nome:"Testo PDF", errore:"", turni:["Secondo"] },
+      { nome:"Tesseract", errore:"", turni:["Primo"] },
+      { nome:"PaddleOCR", errore:"", turni:[] },
+    ],
+  }]);
+});
+
+test("il testo PDF validato impedisce di importare turni OCR discordanti", () => {
+  const attesi = [
+    { dateKey:"2026-12-01", modelloId:"primo" },
+    { dateKey:"2026-12-03", modelloId:"notte" },
+  ];
+  const letti = [
+    ...attesi,
+    { dateKey:"2026-12-29", modelloId:"primo" },
+    { dateKey:"2026-12-03", modelloId:"secondo" },
+  ];
+  assert.deepEqual(filtraRigheOcrConTestoPdf(letti, attesi), attesi);
 });

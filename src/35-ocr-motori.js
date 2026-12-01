@@ -48,6 +48,37 @@ export function unisciRigheOcr(risultati, tipoTabella){
   };
 }
 
+export function filtraRigheOcrConTestoPdf(righeOcr = [], righePdf = []){
+  const riferimento = new Set(righePdf.map(riga => `${riga.dateKey}|${riga.modelloId}`));
+  return righeOcr.filter(riga => riferimento.has(`${riga.dateKey}|${riga.modelloId}`));
+}
+
+export function confrontaResocontiLettori(resoconti = []){
+  const normalizza = valore => String(valore || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const lettori = resoconti.map(resoconto => {
+    const perData = new Map();
+    for(const evento of resoconto.trovatiElenco || []){
+      if(!evento.data) continue;
+      const titolo = String(evento.titolo || "").trim();
+      if(!perData.has(evento.data)) perData.set(evento.data, new Map());
+      perData.get(evento.data).set(normalizza(titolo), titolo || "(turno senza nome)");
+    }
+    return { nome:resoconto.nome, errore:resoconto.errore || "", perData };
+  });
+  const date = [...new Set(lettori.flatMap(lettore => [...lettore.perData.keys()]))].sort();
+  return date.map(data => {
+    const risultati = lettori.map(lettore => ({
+      nome:lettore.nome,
+      errore:lettore.errore,
+      turni:[...(lettore.perData.get(data)?.values() || [])]
+        .sort((a, b) => normalizza(a).localeCompare(normalizza(b))),
+    }));
+    const firme = new Set(risultati.map(r => JSON.stringify(r.turni.map(normalizza))));
+    return { data, lettori:risultati, discordante:firme.size > 1 };
+  }).filter(r => r.discordante).map(({ data, lettori }) => ({ data, lettori }));
+}
+
 export function righeDaDizionarioDictionary(contents){
   const lines = String(contents || "").split("\n");
   if(lines.length && lines[lines.length - 1] === "") lines.pop();
