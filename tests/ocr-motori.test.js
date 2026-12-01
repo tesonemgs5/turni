@@ -133,3 +133,25 @@ test("il testo PDF validato impedisce di importare turni OCR discordanti", () =>
   ];
   assert.deepEqual(filtraRigheOcrConTestoPdf(letti, attesi), attesi);
 });
+
+test("cropAndResizeRgba: il riempimento a destra e' 0 (neutro) e non nero", async () => {
+  const { cropAndResizeRgba } = await import("../src/35-ocr-motori.js");
+  const w = 40, h = 10;
+  const rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  const { tensor, width } = cropAndResizeRgba(rgba, w, h, { x0: 0, y0: 0, x1: w, y1: h });
+  assert.equal(width, 320);
+  assert.equal(tensor[0], 1);
+  assert.equal(tensor[319], 0);
+});
+
+test("sogliaAdattiva: testo scuro su fondo colorato resta nero, il fondo diventa bianco", async () => {
+  const { sogliaAdattiva } = await import("../src/35-ocr-motori.js");
+  const w = 60, h = 40;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for(let i = 0; i < w * h; i++){ rgba[i*4] = 120; rgba[i*4+1] = 120; rgba[i*4+2] = 120; rgba[i*4+3] = 255; }
+  const testo = (30 * w + 30) * 4;
+  rgba[testo] = rgba[testo+1] = rgba[testo+2] = 20;
+  sogliaAdattiva(rgba, w, h, 12);
+  assert.equal(rgba[0], 255);
+  assert.equal(rgba[testo], 0);
+});

@@ -160,6 +160,12 @@ async function leggiTesseract(file, onProgress){
     },
   });
   try{
+    // Foto di tabelle: un solo blocco di testo, spazi tra le colonne mantenuti, 300 dpi.
+    await worker.setParameters({
+      tessedit_pageseg_mode: "6",
+      preserve_interword_spaces: "1",
+      user_defined_dpi: "300",
+    });
     const r = await worker.recognize(file, {}, { text: true, blocks: true });
     const data = r.data || {};
     // Ordine di preferenza: words (se una versione futura lo rimette), poi
@@ -379,7 +385,9 @@ async function paddleEngine(onProgress){
   return paddleEnginePromise;
 }
 
-function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, maxWidth = 960){
+// Ritaglia la casella, la porta a targetHeight in modo bilineare e riempie a destra con 0
+// (grigio neutro dopo la normalizzazione, come fa PaddleOCR; prima il riempimento era nero).
+export function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, maxWidth = 960){
   const left = Math.max(0, Math.floor(bbox.x0));
   const top = Math.max(0, Math.floor(bbox.y0));
   const right = Math.min(srcWidth, Math.ceil(bbox.x1));
@@ -389,31 +397,58 @@ function cropAndResizeRgba(rgba, srcWidth, srcHeight, bbox, targetHeight = 48, m
   const scaledWidth = Math.max(1, Math.min(maxWidth,
     Math.round(cropWidth * targetHeight / cropHeight)));
   const paddedWidth = Math.max(320, Math.ceil(scaledWidth / 32) * 32);
-  const out = new Uint8ClampedArray(paddedWidth * targetHeight * 4);
-  for(let y = 0; y < targetHeight; y++){
-    const sourceY = top + Math.min(cropHeight - 1, Math.floor(y * cropHeight / targetHeight));
-    for(let x = 0; x < scaledWidth; x++){
-      const sourceX = left + Math.min(cropWidth - 1, Math.floor(x * cropWidth / scaledWidth));
-      const source = (sourceY * srcWidth + sourceX) * 4;
-      const destination = (y * paddedWidth + x) * 4;
-      out[destination] = rgba[source];
-      out[destination + 1] = rgba[source + 1];
-      out[destination + 2] = rgba[source + 2];
-      out[destination + 3] = rgba[source + 3];
-    }
-  }
   const plane = paddedWidth * targetHeight;
   const tensor = new Float32Array(3 * plane);
+  const maxX = Math.min(srcWidth - 1, left + cropWidth - 1);
+  const maxY = Math.min(srcHeight - 1, top + cropHeight - 1);
   for(let y = 0; y < targetHeight; y++){
-    for(let x = 0; x < paddedWidth; x++){
-      const p = (y * paddedWidth + x) * 4;
+    const fy = Math.min(maxY, Math.max(top, top + (y + 0.5) * cropHeight / targetHeight - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(maxY, y0 + 1), wy = fy - y0;
+    for(let x = 0; x < scaledWidth; x++){
+      const fx = Math.min(maxX, Math.max(left, left + (x + 0.5) * cropWidth / scaledWidth - 0.5));
+      const x0 = Math.floor(fx), x1 = Math.min(maxX, x0 + 1), wx = fx - x0;
+      const a = (y0 * srcWidth + x0) * 4, b = (y0 * srcWidth + x1) * 4;
+      const c = (y1 * srcWidth + x0) * 4, d = (y1 * srcWidth + x1) * 4;
       const o = y * paddedWidth + x;
-      tensor[o] = (out[p] / 255 - 0.5) / 0.5;
-      tensor[plane + o] = (out[p + 1] / 255 - 0.5) / 0.5;
-      tensor[2 * plane + o] = (out[p + 2] / 255 - 0.5) / 0.5;
+      for(let k = 0; k < 3; k++){
+        const alto = rgba[a + k] * (1 - wx) + rgba[b + k] * wx;
+        const basso = rgba[c + k] * (1 - wx) + rgba[d + k] * wx;
+        tensor[k * plane + o] = ((alto * (1 - wy) + basso * wy) / 255 - 0.5) / 0.5;
+      }
     }
   }
   return { tensor, width: paddedWidth };
+}
+
+// Bianco e nero con soglia locale (media della zona intorno a ogni pixel, via immagine
+// integrale): regge ombre, luce non uniforme e celle colorate, dove una soglia fissa no.
+// Modifica rgba sul posto.
+export function sogliaAdattiva(rgba, w, h, raggio = Math.max(12, Math.round(Math.min(w, h) / 40)), sconto = 0.12){
+  const grigio = new Float32Array(w * h);
+  for(let i = 0, j = 0; j < grigio.length; i += 4, j++){
+    grigio[j] = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+  }
+  const W = w + 1;
+  const integrale = new Float64Array(W * (h + 1));
+  for(let y = 0; y < h; y++){
+    let riga = 0;
+    for(let x = 0; x < w; x++){
+      riga += grigio[y * w + x];
+      integrale[(y + 1) * W + x + 1] = integrale[y * W + x + 1] + riga;
+    }
+  }
+  for(let y = 0; y < h; y++){
+    const y0 = Math.max(0, y - raggio), y1 = Math.min(h, y + raggio + 1);
+    for(let x = 0; x < w; x++){
+      const x0 = Math.max(0, x - raggio), x1 = Math.min(w, x + raggio + 1);
+      const somma = integrale[y1 * W + x1] - integrale[y0 * W + x1] - integrale[y1 * W + x0] + integrale[y0 * W + x0];
+      const media = somma / ((x1 - x0) * (y1 - y0));
+      const j = y * w + x, p = j * 4;
+      const bn = grigio[j] >= media * (1 - sconto) ? 255 : 0;
+      rgba[p] = bn; rgba[p + 1] = bn; rgba[p + 2] = bn;
+    }
+  }
+  return rgba;
 }
 
 // Paddle restituisce una "riga" per ogni casella di testo: data e turno di una stessa

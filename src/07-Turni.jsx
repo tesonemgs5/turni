@@ -8,7 +8,7 @@ import { ConfermaEliminazione } from "./05-Comuni";
 import { leggiPdfCalendarioTurni, renderPdfInImmagine } from "./14-pdf-turni";
 import { leggiPdfCotStella } from "./30-pdf-cot";
 import { riconosciInizioRiga, trovaGiorniInTesto } from "./39-formato-giorno";
-import { contieneFraseIntera, leggiConMotore, MOTORI_OCR, unisciRigheOcr, confrontaResocontiLettori, filtraRigheOcrConTestoPdf } from "./35-ocr-motori";
+import { contieneFraseIntera, leggiConMotore, MOTORI_OCR, unisciRigheOcr, confrontaResocontiLettori, filtraRigheOcrConTestoPdf, sogliaAdattiva } from "./35-ocr-motori";
 
 // ═══════════════════════════════════════════════════════════════
 // importTurni.jsx — Dialog di importazione turni: da JSON e da
@@ -562,14 +562,14 @@ export function ImportaRotazioniCondivise({T, accent, file, rotazioni, onImport,
 // #region SEZIONE 29: IMPORT TURNI DA OCR FOTO
 // ═══════════════════════════════════════════════════════════════
 // Preprocessing immagine per migliorare la lettura OCR: upscaling, scala di grigi
-// pesata, binarizzazione ad alto contrasto (bianco/nero netto). Restituisce un
+// pesata, binarizzazione con soglia adattiva (bianco/nero netto). Restituisce un
 // nuovo File (stesso nome, tipo image/png) pronto per Tesseract.
 async function preprocessaImmagine(file){
   const bitmap = await createImageBitmap(file);
   try{
-    const SCALA = Math.min(2, 3000 / Math.max(bitmap.width, bitmap.height));
-    const w = bitmap.width * SCALA;
-    const h = bitmap.height * SCALA;
+    const SCALA = Math.min(3, 3000 / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * SCALA);
+    const h = Math.round(bitmap.height * SCALA);
 
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -582,12 +582,7 @@ async function preprocessaImmagine(file){
     const imgData = ctx.getImageData(0, 0, w, h);
     const px = imgData.data;
 
-    const SOGLIA = 150;
-    for(let i=0; i<px.length; i+=4){
-      const grigio = 0.299*px[i] + 0.587*px[i+1] + 0.114*px[i+2];
-      const bn = grigio >= SOGLIA ? 255 : 0;
-      px[i] = bn; px[i+1] = bn; px[i+2] = bn;
-    }
+    sogliaAdattiva(px, w, h);
     ctx.putImageData(imgData, 0, 0);
 
     const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
