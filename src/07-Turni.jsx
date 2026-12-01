@@ -783,8 +783,9 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     setErrore("");
     setEsitoMotore("");
     setStep("lettura-pdf");
+    let immagine;
     try{
-      const immagine = await renderPdfInImmagine(file);
+      immagine = await renderPdfInImmagine(file);
     }catch(errRender){
       segnalaErroreSoloLog(errRender, "Disegno del PDF in immagine");
       if(righePdf.length){
