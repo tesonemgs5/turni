@@ -21,6 +21,9 @@ const MAX_CONFERMATI = 100;
 
 let ultimaInterazione = 0;
 const ascoltatori = new Set();
+let registratore = null;
+// Chi usa questo modulo puo' collegare il Log: ogni allarme viene scritto anche li'.
+export function impostaRegistratoreAllarmi(fn) { registratore = typeof fn === "function" ? fn : null; }
 
 function deposito() {
   try { return typeof localStorage !== "undefined" ? localStorage : null; } catch { return null; }
@@ -128,6 +131,7 @@ const DESCRIZIONI = {
   scomparsi: "Il telefono ha TOLTO questi turni dal salvataggio locale e non risulta una tua azione.",
   avvio: "All'apertura dell'app il salvataggio locale NON contiene più questi turni, che erano stati salvati correttamente l'ultima volta.",
   invisibili: "Questi turni SONO nel salvataggio locale ma l'app non li ha in memoria: per questo non li vedi nel calendario. È un errore dell'app.",
+  ordine: "Un dato stava andando su Supabase SALTANDO il salvataggio locale (o cancellato su Supabase prima che sul telefono). Il flusso deve essere sempre: telefono prima, Supabase dopo.",
 };
 
 export function registraAllarmeDati({ tipo, motivo = "", contesto = "", scomparsi = [], quando = new Date() }) {
@@ -143,6 +147,7 @@ export function registraAllarmeDati({ tipo, motivo = "", contesto = "", scompars
     righe: ordinati.slice(0, MAX_RIGHE_ALLARME).map(s => `${s.dk} · ${s.label}`),
   };
   scriviAllarmi([...esistenti, allarme]);
+  try { registratore?.(allarme); } catch { /* il Log non deve bloccare l'allarme */ }
   notifica();
   return allarme;
 }

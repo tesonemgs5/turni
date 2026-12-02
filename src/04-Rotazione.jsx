@@ -1,12 +1,12 @@
 import { chiaveArchivioLocale, normalizzaChiaveArchivio } from "./48-archivio-locale.js";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
-import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati } from "./47-allarme-dati.js";
+import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati, impostaRegistratoreAllarmi } from "./47-allarme-dati.js";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
 import { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
 import { impostaInclusioneModelloReport, statoInclusioneModelloReport } from "./27-report-modelli";
-import { idDispositivo } from "./44-id-dispositivo";
+import { idDispositivo, leggiStatoModificaDispositivo } from "./44-id-dispositivo";
 
 export { oraInMinuti, calcolaAnteprimaReperibilita, costruisciMatriceGriglia, infoGriglia } from "./25-calcoli-rotazione";
 
@@ -968,6 +968,7 @@ export function importaBackupLocaleCompleto(backup) {
 // funzioni dedicate.
 export function clearLocalStorageCache() {
   try {
+    registraTracce([{ ts: Date.now(), categoria: "Cache", testo: "SVUOTA CACHE: cancellato l'archivio locale dei dati (tasto dell'app)" }]);
     localStorage.removeItem(chiaveArchivioLocale());
   } catch (e) {
     console.warn("clearLocalStorageCache fallito:", e);
@@ -989,35 +990,56 @@ export function registraListenerCodaErrori(cb) {
   _listenerCodaErrori = cb || null;
 }
 
-function scriviLogErrori(voce) {
+const MAX_VOCI_LOG = 1000;      // numero massimo di voci del Log
+const MAX_BYTE_LOG = 200000;    // ~200 KB: oltre, si scartano prime le voci piu' vecchie
+function scriviVociLog(voci) {
   try {
     const log = leggiLogErrori();
-    log.push(voce);
-    // Ogni voce ha un id e viene marcata "da inviare" alla tabella log_attivita di Supabase.
-    if (voce && typeof voce === "object") {
-      if (!voce.id) voce.id = generaIdLocale();
-      voce._dirty = true; voce._rev = (voce._rev || 0) + 1;
+    for (const voce of voci) {
+      log.push(voce);
+      // Ogni voce ha un id e viene marcata "da inviare" alla tabella log_attivita di Supabase.
+      if (voce && typeof voce === "object") {
+        if (!voce.id) voce.id = generaIdLocale();
+        voce._dirty = true; voce._rev = (voce._rev || 0) + 1;
+      }
     }
-    // Tiene al massimo 500 voci per non far crescere localStorage indefinitamente.
-    // Oltre il limite si scartano per prime le operazioni più vecchie (frequenti e
-    // meno critiche): gli errori restano il più a lungo possibile.
-    const MAX_VOCI_LOG = 500;
-    let tagliato = log;
-    if (tagliato.length > MAX_VOCI_LOG) {
-      let daTogliere = tagliato.length - MAX_VOCI_LOG;
-      tagliato = tagliato.filter(v => {
-        if (daTogliere > 0 && v && v.tipo === "operazione") { daTogliere--; return false; }
+    // Oltre i limiti si scartano per prime le operazioni piu' vecchie (frequenti e
+    // meno critiche): gli errori restano il piu' a lungo possibile.
+    const togliOperazioni = (lista, quante) => {
+      let da = quante;
+      const dopo = lista.filter(v => {
+        if (da > 0 && v && v.tipo === "operazione") { da--; return false; }
         return true;
       });
-      if (tagliato.length > MAX_VOCI_LOG) tagliato = tagliato.slice(-MAX_VOCI_LOG);
+      return da > 0 ? dopo.slice(da) : dopo;
+    };
+    let tagliato = log;
+    if (tagliato.length > MAX_VOCI_LOG) tagliato = togliOperazioni(tagliato, tagliato.length - MAX_VOCI_LOG);
+    let json = JSON.stringify(tagliato);
+    while (json.length > MAX_BYTE_LOG && tagliato.length > 100) {
+      tagliato = togliOperazioni(tagliato, Math.max(10, Math.floor(tagliato.length * 0.05)));
+      json = JSON.stringify(tagliato);
     }
-    localStorage.setItem(LS_LOG_ERRORI_KEY, JSON.stringify(tagliato));
+    localStorage.setItem(LS_LOG_ERRORI_KEY, json);
     confermaPersistenzaLocale(LS_LOG_ERRORI_KEY);
     notificaLogSync();
   } catch (e) {
     registraErrorePersistenzaLocale(LS_LOG_ERRORI_KEY, e);
     console.warn("scriviLogErrori fallito:", e);
   }
+}
+function scriviLogErrori(voce) { scriviVociLog([voce]); }
+
+// Scatola nera: gruppo di tracce (pagine, tocchi, ciclo di vita) scritto in UNA sola volta.
+export function registraTracce(tracce) {
+  if (!Array.isArray(tracce) || !tracce.length) return;
+  const dispositivo = idDispositivo();
+  scriviVociLog(tracce.map(t => ({
+    id: generaIdLocale(), ts: new Date(t.ts).toISOString(), tipo: "operazione",
+    contesto: `Traccia · ${t.categoria}`, message: t.testo, chiave: `traccia|${t.categoria}|${t.ts}`,
+    conteggio: 1, dettagli: [], dettagliTotali: 0, idsAttesa: [], idsTotali: 0, idsFacoltativi: [], idsFacoltativiTot: 0,
+    origine: "locale", dispositivo, inCoda: false,
+  })));
 }
 
 export function leggiLogErrori() {
@@ -1278,6 +1300,10 @@ export function registraAttivita(contesto, message, extra = {}) {
   }
 }
 
+// Ogni allarme «dati scomparsi» viene scritto anche nel Log, con ID dispositivo (campo «dispositivo» della voce).
+impostaRegistratoreAllarmi(a => registraAttivita(`🚨 ALLARME DATI (${a.tipo})`, `${a.descrizione} Turni coinvolti: ${a.totale}${a.motivo ? ` · ${a.motivo}` : ""}`,
+  { chiave: `allarme|${a.id}`, supabase: "n/a", esito: "Errore", dettagli: a.righe }));
+
 // Supabase ha confermato queste righe: completa la seconda spunta delle voci.
 export function confermaSupabase(ids) {
   try {
@@ -1512,9 +1538,19 @@ function registraDifferenzeLocali(prec, nuovo) {
     if (prec.events && nuovo.events) { const d = diffEventi(prec, nuovo); if (d) blocchi.push(["Turni", "ev", d]); }
     if (prec.modelli && nuovo.modelli) { const d = diffModelli(prec, nuovo); if (d) blocchi.push(["Modelli", "mod", d]); }
     if (prec.calendars && nuovo.calendars) { const d = diffCalendari(prec, nuovo); if (d) blocchi.push(["Calendari", "cal", d]); }
+    // Aggiornamento arrivato da Supabase: si annotano ID dispositivo e stato «in modifica».
+    // Un dispositivo in modifica NON dovrebbe ricevere nulla da Supabase: se succede si segnala.
+    let inModifica = false;
+    try { inModifica = !!leggiStatoModificaDispositivo(); } catch { inModifica = false; }
+    const noteRicezione = remoto ? [`Dispositivo: ${idDispositivo()} · modalità modifica: ${inModifica ? "SÌ" : "no"}`] : [];
+    if (remoto && inModifica && blocchi.length) {
+      registraAttivita("🚨 Supabase ha scritto su un dispositivo in modalità modifica",
+        `Il dispositivo ${idDispositivo()} era in modalità modifica (ricezione da Supabase sospesa) ma ha ricevuto modifiche.`,
+        { chiave: `ricezione-vietata|${Date.now()}`, supabase: "n/a", esito: "Errore", dettagli: blocchi.map(([e, , d]) => testoRiepilogo(e, d.conteggi)) });
+    }
     for (const [etichetta, cod, d] of blocchi) {
       registraAttivita(base, testoRiepilogo(etichetta, d.conteggi), {
-        chiave: `${base}|${cod}`, dettagli: d.dettagli, ids: d.ids, idsFacoltativi: d.idsFac || [], conteggi: d.conteggi, etichetta,
+        chiave: `${base}|${cod}`, dettagli: [...noteRicezione, ...d.dettagli], ids: d.ids, idsFacoltativi: d.idsFac || [], conteggi: d.conteggi, etichetta,
         origine: remoto ? "remoto" : "locale", supabase: remoto ? "n/a" : undefined,
       });
     }

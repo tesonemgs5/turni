@@ -1,6 +1,7 @@
     import { useState, useEffect, useRef, useMemo } from "react";
 import { fotografiaArchivio, fotografiaMemoria, descriviArchivio, descriviConfronto, infoDepositoTelefono } from "./50-diario-archivio.js";
-import { eventiSoloNelSalvato, registraAllarmeDati, registraListenerAllarmiDati } from "./47-allarme-dati.js";
+import { eventiSoloNelSalvato, registraAllarmeDati, registraListenerAllarmiDati, appiattisciEventi } from "./47-allarme-dati.js";
+import { avviaScatolaNera, traccia, violazioniOrdineLocale } from "./51-scatola-nera.js";
 import { elencoVersioniLocali, versioneLocale, aggiungiVersioneLocale, unisciVersioniRemote } from "./49-disposizioni-locali.js";
 import { CHIAVE_LOCALE, CHIAVE_CACHE_VECCHIA } from "./48-archivio-locale.js";
 import { supabase } from "./11-supabase";
@@ -35,7 +36,7 @@ import {
   verificaStrutturaSupabase, impostaBackupAttivoLog,
   uid, withEventoAggiornato, withEventoAggiunto, withEventoRimosso,
   esportaBackupLocaleCompleto, importaBackupLocaleCompleto, CATEGORIE_BACKUP_LOCALE,
-  applicaOpExtraHols, diffExtraHolsInOps, leggiOpExtraHols, scriviOpExtraHols, saveExtraHolsLocale,
+  applicaOpExtraHols, diffExtraHolsInOps, leggiOpExtraHols, scriviOpExtraHols, saveExtraHolsLocale, registraTracce,
 } from "./04-Rotazione";
 import { infoGriglia } from "./25-calcoli-rotazione";
 
@@ -155,6 +156,8 @@ export function useAppCore(session){
     }, 2500);
     return ()=>clearTimeout(t);
   }, [store.events, loading]);
+  // SCATOLA NERA: ciclo di vita, pagine, nome dei pulsanti toccati (mai coordinate ne' testo scritto).
+  useEffect(()=>avviaScatolaNera({ scrivi:registraTracce }), []);
   // DIARIO DELL'ARCHIVIO LOCALE (solo letture, finisce nel Log): cosa c'e' nell'archivio all'apertura dell'app
   // e, alla chiusura o quando l'app va in secondo piano, cosa c'era in memoria e cosa nell'archivio.
   // Confrontando le voci si capisce se i turni li ha persi il telefono tra una chiusura e la riapertura.
@@ -1628,6 +1631,8 @@ export function useAppCore(session){
   const codaInCorsoRef = useRef(false);
   const codaRiprovaRef = useRef(false);
   const codaTimerRef = useRef(null);
+  const violazioniSegnalateRef = useRef(new Set());
+  const ultimaTracciaCodaRef = useRef("");
 
   function programmaFlushCoda(ritardoMs=1200){
     if(codaTimerRef.current) clearTimeout(codaTimerRef.current);
@@ -1678,6 +1683,27 @@ export function useAppCore(session){
     // periodico più sotto) — la linea assente non è un errore, è uno
     // stato normale di attesa.
     if(typeof navigator!=="undefined" && navigator.onLine===false) return;
+
+    // SCATOLA NERA: prima di inviare a Supabase si controlla l'ordine «locale prima, Supabase dopo».
+    // Scritture: i turni devono essere gia' nell'archivio locale. Cancellazioni: gia' tolti in locale.
+    try{
+      const opsEv = coda.filter(o=>o?.table==="events");
+      const salvato = opsEv.length ? loadFromLocalStorage()?.events : null;
+      if(salvato){
+        const ids = new Set(appiattisciEventi(salvato).keys());
+        const viol = violazioniOrdineLocale(opsEv, ids).filter(v=>!violazioniSegnalateRef.current.has(v.tipo+"|"+v.id));
+        const conta = t=>opsEv.filter(o=>o.tipo===t).length;
+        const firma = opsEv.map(o=>o.id).join(",");
+        if(firma!==ultimaTracciaCodaRef.current){
+          ultimaTracciaCodaRef.current = firma;
+          traccia("Percorso dati", `Invio a Supabase: ${opsEv.length} operazioni sui turni (${conta("insert")} inserimenti, ${conta("update")} modifiche, ${conta("delete")} cancellazioni) · ${viol.length ? `${viol.length} VIOLAZIONI dell'ordine locale→Supabase` : "ordine locale→Supabase rispettato"}`);
+        }
+        if(viol.length){
+          viol.forEach(v=>violazioniSegnalateRef.current.add(v.tipo+"|"+v.id));
+          registraAllarmeDati({ tipo:"ordine", motivo:`${viol.length} operazioni`, contesto:opsEv[0]?.contesto||"", scomparsi:viol.map(v=>({ id:v.id, dk:"?", label:`${v.tipo}: ${v.motivo}` })) });
+        }
+      }
+    }catch(e){ console.warn("controllo ordine locale→Supabase fallito:", e); }
 
     let statoLocale = leggiStatoModificaDispositivo();
     if(!statoLocale){
@@ -3270,6 +3296,8 @@ export function useAppCore(session){
   //    preciso dei turni); 2) cancellazione su Supabase a blocchi; se manca la rete
   //    le cancellazioni restano in coda e partono appena torna la linea.
   function accodaCancellazioniEventi(ids, contesto){
+    // Percorso della cancellazione: 1) gia' tolti da memoria e archivio locale, 2) in coda verso Supabase.
+    traccia("Cancellazione", `${contesto||"Eliminazione turni"}: ${ids.length} turni tolti in locale, ora in coda per Supabase (es. ID ${ids.slice(0,3).join(", ")})`);
     accodaScrittureRemote(ids.map(id=>({ tipo:"delete", table:"events", match:{ id, user_id:userId }, contesto })));
   }
 
@@ -9205,6 +9233,44 @@ const importsRecenti = useMemo(()=>{
   }, [widgetTick, store.events, store.reportSettings, store.sundayColor, store.holidayColor,
       store.calEventRows, store.calRow2Field, store.calendars, store.extraHols, store.nationalHolsEnabled,
       dark, selectedCalIds]);
+
+  // SCATOLA NERA: pagina aperta e finestre aperte/chiuse (con l'ora), per ricostruire cosa e' successo.
+  const statoPagineRef = useRef(null);
+  useEffect(()=>{
+    const finestre = [
+      ["Elenco backup", showBackupsModal],
+      ["Dati locali", showLocalDataModal],
+      ["Database", showDbModal],
+      ["Editor modello", showModelloEditor],
+      ["Menu ordine", showSortMenu],
+      ["Modulo modello", showModelForm],
+      ["Salva disposizione", showSalvaDisposizionePopup],
+      ["Assegna colore", showColorAssignPicker],
+      ["Aggiungi colore", showAddColorPicker],
+      ["Colore fascia", showEditFasciaColor],
+      ["Modulo rotazione", showRotForm],
+      ["Dettaglio rotazione", showRotDetail],
+      ["Applica rotazione", showApplyRotDialog],
+      ["Elimina eventi rotazione", showDeleteRotEvtDialog],
+      ["Importa da PDF o foto", showImportaFotoDialog],
+      ["Importa da JSON", showImportaTurniJsonDialog],
+      ["Scegli modello", showModelloPicker],
+      ["Scegli rotazione", showRotazionePicker],
+      ["Scegli mese report", showMeseReportPicker],
+      ["Scegli intervallo", showIntervalPicker],
+      ["Scegli modelli report", showReportModelliPicker],
+      ["Scegli colore fascia", showFasciaColorPicker],
+      ["Modulo evento", !!form],
+    ];
+    const ora = { pagina:String(screen||""), giorno:dayKey||"" };
+    for(const [nome, aperta] of finestre) ora[nome] = !!aperta;
+    const prec = statoPagineRef.current;
+    statoPagineRef.current = ora;
+    if(!prec){ traccia("Pagina", `Schermata iniziale: ${ora.pagina}`); return; }
+    if(ora.pagina!==prec.pagina) traccia("Pagina", `${prec.pagina} → ${ora.pagina}`);
+    if(ora.giorno!==prec.giorno) traccia("Pagina", ora.giorno ? `Giorno aperto: ${ora.giorno}` : `Giorno chiuso: ${prec.giorno}`);
+    for(const [nome] of finestre) if(ora[nome]!==prec[nome]) traccia("Finestra", `${nome}: ${ora[nome] ? "aperta" : "chiusa"}`);
+  }, [screen, dayKey, form, showBackupsModal, showLocalDataModal, showDbModal, showModelloEditor, showSortMenu, showModelForm, showSalvaDisposizionePopup, showColorAssignPicker, showAddColorPicker, showEditFasciaColor, showRotForm, showRotDetail, showApplyRotDialog, showDeleteRotEvtDialog, showImportaFotoDialog, showImportaTurniJsonDialog, showModelloPicker, showRotazionePicker, showMeseReportPicker, showIntervalPicker, showReportModelliPicker, showFasciaColorPicker]);
 
   return {
     today,
