@@ -24,6 +24,16 @@ const perChiave = (arr, k) => new Map((arr || []).map((x) => [x[k], x]));
 const conta = (ass, key) => Object.values(ass || {}).filter((v) => v === key).length;
 const idsDi = (ass, key) => Object.keys(ass || {}).filter((k) => ass[k] === key).sort();
 
+// Come si leggono i modelli inclusi: lista vuota = TUTTI (nessun filtro); «__nessuno__» = NESSUN modello;
+// altrimenti i modelli scelti. Prima il Log scriveva solo la lunghezza della lista, e «0» sembrava «nessuno».
+export function descriviModelliInclusi(inclusi) {
+  const lista = Array.isArray(inclusi) ? inclusi : [];
+  if (lista.length === 0) return "TUTTI i modelli (nessun filtro)";
+  const veri = lista.filter((id) => id !== "__nessuno__");
+  if (veri.length === 0) return "NESSUN modello";
+  return `${veri.length} ${veri.length === 1 ? "modello scelto" : "modelli scelti"}`;
+}
+
 export function descriviModificheReport(prima, dopo) {
   const a = prima || {}, b = dopo || {};
   if (stabile(a) === stabile(b)) return { cambiato: false, riepilogo: "", dettagli: [] };
@@ -31,7 +41,7 @@ export function descriviModificheReport(prima, dopo) {
   if ((a.ordine || null) !== (b.ordine || null)) det.push(`Ordine generale: ${eo(a.ordine)} → ${eo(b.ordine)}`);
   if ((a.ordineTot || null) !== (b.ordineTot || null)) det.push(`Ordine «Per modello»: ${eo(a.ordineTot)} → ${eo(b.ordineTot)}`);
   if (stabile(a.modelliInclusi || []) !== stabile(b.modelliInclusi || [])) {
-    det.push(`Modelli inclusi nel report: ${(a.modelliInclusi || []).length} → ${(b.modelliInclusi || []).length}`);
+    det.push(`Modelli inclusi nel report: ${descriviModelliInclusi(a.modelliInclusi)} → ${descriviModelliInclusi(b.modelliInclusi)}`);
   }
   if (stabile(a.fasceFiltro || []) !== stabile(b.fasceFiltro || [])) det.push("Filtro per fascia modificato");
   if (stabile(a.intervallo) !== stabile(b.intervallo)) det.push("Periodo del report modificato");

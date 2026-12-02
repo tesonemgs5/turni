@@ -93,3 +93,14 @@ test("formatoOraModifica: data e ora di Roma", () => {
   assert.equal(formatoOraModifica(Date.UTC(2026, 10, 24, 19, 35)), "24/11/2026 20:35");
   assert.equal(formatoOraModifica(0), "");
 });
+
+test("modelli inclusi: il Log dice TUTTI / NESSUNO / N scelti, non la lunghezza della lista", async () => {
+  const { descriviModelliInclusi, descriviModificheReport } = await import("../src/40-cronologia-report.js");
+  assert.equal(descriviModelliInclusi([]), "TUTTI i modelli (nessun filtro)");
+  assert.equal(descriviModelliInclusi(undefined), "TUTTI i modelli (nessun filtro)");
+  assert.equal(descriviModelliInclusi(["__nessuno__"]), "NESSUN modello");
+  assert.equal(descriviModelliInclusi(["a"]), "1 modello scelto");
+  assert.equal(descriviModelliInclusi(["a", "b"]), "2 modelli scelti");
+  const d = descriviModificheReport({ modelliInclusi: ["__nessuno__"] }, { modelliInclusi: [] });
+  assert.deepEqual(d.dettagli, ["Modelli inclusi nel report: NESSUN modello → TUTTI i modelli (nessun filtro)"]);
+});
