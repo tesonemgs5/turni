@@ -1,4 +1,5 @@
     import { useState, useEffect, useRef, useMemo } from "react";
+import { fotografiaArchivio, fotografiaMemoria, descriviArchivio, descriviConfronto, infoDepositoTelefono } from "./50-diario-archivio.js";
 import { eventiSoloNelSalvato, registraAllarmeDati, registraListenerAllarmiDati } from "./47-allarme-dati.js";
 import { elencoVersioniLocali, versioneLocale, aggiungiVersioneLocale, unisciVersioniRemote } from "./49-disposizioni-locali.js";
 import { CHIAVE_LOCALE, CHIAVE_CACHE_VECCHIA } from "./48-archivio-locale.js";
@@ -154,6 +155,34 @@ export function useAppCore(session){
     }, 2500);
     return ()=>clearTimeout(t);
   }, [store.events, loading]);
+  // DIARIO DELL'ARCHIVIO LOCALE (solo letture, finisce nel Log): cosa c'e' nell'archivio all'apertura dell'app
+  // e, alla chiusura o quando l'app va in secondo piano, cosa c'era in memoria e cosa nell'archivio.
+  // Confrontando le voci si capisce se i turni li ha persi il telefono tra una chiusura e la riapertura.
+  useEffect(()=>{
+    let ultimo = 0;
+    (async()=>{
+      try{
+        const foto = fotografiaArchivio();
+        const info = await infoDepositoTelefono();
+        const righe = descriviArchivio(foto);
+        registraAttivita("Stato dati: apertura app", righe[0], { chiave:`stato-avvio-${Date.now()}`, supabase:"n/a", dettagli:[...righe.slice(1), ...info] });
+      }catch(e){ console.warn("diario apertura fallito:", e); }
+    })();
+    const registraStato = (motivo)=>{
+      const ora = Date.now();
+      if(ora-ultimo < 15000) return;
+      ultimo = ora;
+      try{
+        const foto = fotografiaArchivio();
+        registraAttivita(`Stato dati: ${motivo}`, descriviConfronto(fotografiaMemoria(storeRef.current), foto), { chiave:`stato-${ora}`, supabase:"n/a", dettagli:descriviArchivio(foto) });
+      }catch(e){ console.warn("diario stato fallito:", e); }
+    };
+    const alNascondere = ()=>{ if(document.visibilityState==="hidden") registraStato("app in secondo piano"); };
+    const alChiudere = ()=>registraStato("app in chiusura");
+    document.addEventListener("visibilitychange", alNascondere);
+    window.addEventListener("pagehide", alChiudere);
+    return ()=>{ document.removeEventListener("visibilitychange", alNascondere); window.removeEventListener("pagehide", alChiudere); };
+  }, []);
   // Documenti allegati agli eventi: pulizia dei scaduti (24 ore dall'allegato o 4 mesi dopo la data evento) e degli orfani da tempo.
   // Parte all'avvio e ogni volta che l'app torna in primo piano.
   useEffect(()=>{
