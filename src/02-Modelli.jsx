@@ -1,4 +1,5 @@
     import { formatoOraModifica } from "./40-cronologia-report";
+import { FILTRI_LOG, categoriaLog, voceInFiltro, iconaLog, eVoceDiario } from "./52-categorie-log.js";
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import {
   MONTHS, DAYS, PALETTE, FONT_SIZE, NB, COLORE_H24, NOMI_MESI_IT,
@@ -1658,7 +1659,7 @@ export default function VistaModelli({ C }){
         )}
 
         <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
-          {[["tutto","Tutto"],["operazioni","Operazioni"],["salvataggi","Salvataggi"],["report","Report"],["widget","Widget"],["errori","Errori"],["supabase","Backup"]].map(([v,l])=>(
+          {FILTRI_LOG.map(([v,l])=>(
             <button key={v} onClick={()=>setFiltroLog(v)}
               style={{flex:"1 1 auto",padding:"7px 8px",borderRadius:8,cursor:"pointer",fontWeight:700,fontSize:11,
                 background:filtroLog===v?"#6366f1":T.s2,color:filtroLog===v?"#fff":T.sub,
@@ -1695,27 +1696,18 @@ export default function VistaModelli({ C }){
         ) : (
           <div style={{maxHeight:340,overflowY:"auto",background:T.s2,borderRadius:10,padding:10,marginBottom:12}}>
             {logErroriVisibile
-              .filter(v=>{
-                // Salvataggio = modifica salvata sul telefono (non gli aggiornamenti arrivati da Supabase).
-                const salv = v.tipo==="operazione" && v.origine!=="remoto" && (/^Salv/i.test(v.contesto||"") || String(v.chiave||"").includes("|"));
-                const eWidget = /^Widget/i.test(v.contesto||""), eReport = /^Report/i.test(v.contesto||"");
-                if(filtroLog==="tutto") return true;
-                if(filtroLog==="widget") return eWidget;
-                if(filtroLog==="report") return eReport;
-                if(filtroLog==="salvataggi") return salv;
-                if(filtroLog==="operazioni") return v.tipo==="operazione" && !salv && !eWidget && !eReport;
-                if(filtroLog==="supabase") return v.contesto==="Controllo Supabase";
-                return v.tipo!=="operazione" && v.tipo!=="controllo";
-              })
+              .filter(v=>voceInFiltro(v, filtroLog))
               .slice().reverse().map((voce,i)=>{
                 const st = statoSupabaseVoce(voce);
                 const colSt = st ? (st.colore==="ok" ? "#10b981" : st.colore==="errore" ? "#ef4444" : "#f59e0b") : T.sub;
                 const dett = Array.isArray(voce.dettagli) ? voce.dettagli : [];
                 const op = voce.tipo==="operazione";
+                const cat = categoriaLog(voce);
+                const diario = eVoceDiario(cat); // tocchi, pagine, avvio/chiusura, percorso, stato dati, allarmi: niente spunte di salvataggio
                 return (
                   <div key={voce.id||i} style={{padding:"8px 0",borderBottom:`1px solid ${T.border}`}}>
                     <div style={{fontSize:10,color:T.sub,marginBottom:2}}>
-                      {/^Widget/i.test(voce.contesto||"") ? "🧩 " : /^Report/i.test(voce.contesto||"") ? "📊 " : op ? "💾 " : "⚠️ "}{new Date(voce.ts).toLocaleString("it-IT")} — <strong>{voce.contesto}</strong>{voce.dispositivo ? ` · 📱 ${voce.dispositivo}` : ""}
+                      {iconaLog(cat, op)}{new Date(voce.ts).toLocaleString("it-IT")} — <strong>{voce.contesto}</strong>{voce.dispositivo ? ` · 📱 ${voce.dispositivo}` : ""}
                     </div>
                     <div style={{fontSize:12,color:T.text,wordBreak:"break-word"}}>
                       {voce.message || voce.messaggio}{voce.conteggio>1 && !voce.conteggi ? ` (×${voce.conteggio})` : ""}
@@ -1729,14 +1721,14 @@ export default function VistaModelli({ C }){
                         </div>
                       </details>
                     )}
-                    {op && st && (
+                    {op && !diario && st && (
                       <div style={{fontSize:11,fontWeight:700,color:colSt,marginTop:2}}>
                         {voce.origine!=="remoto" ? "💾 locale ✓   " : ""}{st.icona} {st.testo}
                       </div>
                     )}
-                    {op && (()=>{ const sh = statoSheetsVoce(voce, syncMode==='on' && !!sheetsUrl); if(!sh) return null;
+                    {op && !diario && (()=>{ const sh = statoSheetsVoce(voce, syncMode==='on' && !!sheetsUrl); if(!sh) return null;
                       return <div style={{fontSize:11,fontWeight:700,marginTop:2,color:sh.colore==="ok"?"#10b981":sh.colore==="errore"?"#ef4444":"#f59e0b"}}>{sh.icona} {sh.testo}</div>; })()}
-                    {op && !st && voce.origine!=="remoto" && (
+                    {op && !diario && !st && voce.origine!=="remoto" && (
                       <div style={{fontSize:11,fontWeight:700,color:"#10b981",marginTop:2}}>💾 locale ✓</div>
                     )}
                     {dett.length===1 && (
