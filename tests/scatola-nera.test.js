@@ -54,3 +54,10 @@ test("ordine locale→Supabase: una modifica seguita dalla cancellazione dello s
   ];
   assert.deepEqual(m.violazioniOrdineLocale(ops, new Set()), []);
 });
+
+test("tocco perso: solo se dito fermo, nessun click e nessun annullamento", () => {
+  assert.equal(m.toccoPerso({ spostamento: 2 }), true);
+  assert.equal(m.toccoPerso({ spostamento: 2, clickArrivato: true }), false);
+  assert.equal(m.toccoPerso({ spostamento: 40 }), false);       // scorrimento
+  assert.equal(m.toccoPerso({ spostamento: 0, annullato: true }), false); // il sistema ha preso il gesto
+});

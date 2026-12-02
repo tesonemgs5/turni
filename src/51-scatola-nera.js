@@ -54,6 +54,14 @@ export function tipoAvvio(nav = (typeof performance !== "undefined" && performan
   return base;
 }
 
+// Un dito appoggiato su un pulsante senza che arrivi nessun «click» e senza spostamento = tocco perso.
+// (Se il dito si e' spostato e' uno scorrimento: normale, non si registra.)
+export const SOGLIA_SPOSTAMENTO_PX = 10;
+export const ATTESA_CLICK_MS = 700;
+export function toccoPerso({ spostamento = 0, annullato = false, clickArrivato = false }) {
+  return !clickArrivato && !annullato && spostamento < SOGLIA_SPOSTAMENTO_PX;
+}
+
 export function avviaScatolaNera({ scrivi: scrittore }) {
   scrivi = scrittore;
   if (typeof window === "undefined" || typeof document === "undefined") return () => {};
@@ -68,6 +76,30 @@ export function avviaScatolaNera({ scrivi: scrittore }) {
     ultimoTocco = { testo: nome, ts: adesso };
     traccia("Tocco", nome, adesso);
   };
+  // Tocchi persi: dito su un pulsante, nessuno spostamento, nessun click. Coordinate mai registrate.
+  let inAttesa = null;
+  const allaPressione = e => {
+    const nome = descriviTocco(e.target);
+    if (!nome || nome === "(campo di testo)") { inAttesa = null; return; }
+    const voce = { nome, x: e.clientX, y: e.clientY, spostamento: 0, annullato: false, click: false };
+    inAttesa = voce;
+    setTimeout(() => {
+      if (toccoPerso({ spostamento: voce.spostamento, annullato: voce.annullato, clickArrivato: voce.click })) {
+        traccia("Tocco", `TOCCO PERSO (nessun click ricevuto, dito fermo): ${nome}`);
+      }
+      if (inAttesa === voce) inAttesa = null;
+    }, ATTESA_CLICK_MS);
+  };
+  const alMovimento = e => {
+    if (!inAttesa) return;
+    inAttesa.spostamento = Math.max(inAttesa.spostamento, Math.hypot((e.clientX || 0) - inAttesa.x, (e.clientY || 0) - inAttesa.y));
+  };
+  const allAnnullo = () => { if (inAttesa) inAttesa.annullato = true; };
+  const alClickPerso = () => { if (inAttesa) inAttesa.click = true; };
+  document.addEventListener("pointerdown", allaPressione, { capture: true, passive: true });
+  document.addEventListener("pointermove", alMovimento, { capture: true, passive: true });
+  document.addEventListener("pointercancel", allAnnullo, { capture: true, passive: true });
+  document.addEventListener("click", alClickPerso, { capture: true, passive: true });
   const alVisibilita = () => {
     traccia("Ciclo di vita", document.visibilityState === "hidden" ? "App in secondo piano" : "App tornata in primo piano");
     if (document.visibilityState === "hidden") svuotaTracce();
@@ -84,6 +116,10 @@ export function avviaScatolaNera({ scrivi: scrittore }) {
   window.addEventListener("offline", offline);
   return () => {
     document.removeEventListener("click", alTocco, { capture: true });
+    document.removeEventListener("pointerdown", allaPressione, { capture: true });
+    document.removeEventListener("pointermove", alMovimento, { capture: true });
+    document.removeEventListener("pointercancel", allAnnullo, { capture: true });
+    document.removeEventListener("click", alClickPerso, { capture: true });
     document.removeEventListener("visibilitychange", alVisibilita);
     window.removeEventListener("pagehide", allaChiusura);
     window.removeEventListener("pageshow", allaRiapertura);
