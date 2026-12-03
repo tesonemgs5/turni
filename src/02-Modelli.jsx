@@ -21,6 +21,7 @@ import { ModelloCard, ModelForm, RotazioneCard, RotazioneForm, ModelloSelector,
   GrigliaRotazione, NLRSScalanteView, DomenicheView, NLRSView, ReperibilitaView } from "./04-Rotazione";
 import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
 import { ImpostazioniAggiornamenti, inApk } from "./12-avviso-aggiornamento";
+import SezioneStatistiche from "./statistiche";
 import AGGIORNAMENTI_APP from "./aggiornamenti.json";
 import { QuartineSection } from "./16-QuartineSection";
 import { SezioneDocumenti, DocumentiScheda, useDocumentiVersione } from "./33-documenti-ui";
@@ -2773,6 +2774,10 @@ export default function VistaModelli({ C }){
           <ImpostazioniAggiornamenti T={T}/>
         </SecCollapsible>
       )}
+
+      <div style={{marginBottom:14}}>
+        <SezioneStatistiche progetto="turni" theme={{bg:T.bg,bg2:T.surface,border:T.border,text:T.text,text2:T.sub,accent:"#38bdf8",green:"#22c55e"}}/>
+      </div>
     </div>
   );
 
