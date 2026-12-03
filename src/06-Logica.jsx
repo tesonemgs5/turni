@@ -1121,11 +1121,16 @@ export function useAppCore(session){
   }
   const [conteggioConfigs, setConteggioConfigsRaw] = useState({});
   const conteggioConfigsRef = useRef(conteggioConfigs);
+  // Ultimo valore consegnato a React. Chi chiama scrive spesso conteggioConfigsRef.current PRIMA di chiamare
+  // setConteggioConfigs con lo stesso oggetto: confrontando solo col ref lo schermo non si ridisegnava
+  // (la spunta in «Filtra modelli» cambiava solo dopo aver chiuso e riaperto la schermata).
+  const conteggioConfigsReactRef = useRef(conteggioConfigs);
   function setConteggioConfigs(valoreONuovoValore){
     const nuovo = typeof valoreONuovoValore==="function" ? valoreONuovoValore(conteggioConfigsRef.current) : valoreONuovoValore;
-    if(nuovo===conteggioConfigsRef.current) return;
+    if(nuovo===conteggioConfigsRef.current && nuovo===conteggioConfigsReactRef.current) return;
     if(isInitialized.current && !applicandoSnapshotLocale.current && !salvaSnapshotLocale({ conteggioConfigs:nuovo })) return;
     conteggioConfigsRef.current = nuovo;
+    conteggioConfigsReactRef.current = nuovo;
     setConteggioConfigsRaw(nuovo);
     registraModificaLocale();
   }
@@ -1155,6 +1160,7 @@ export function useAppCore(session){
       return;
     }
     conteggioConfigsRef.current = conteggioConfigs;
+    conteggioConfigsReactRef.current = conteggioConfigs;
     if(!applicandoSnapshotLocale.current) {
       saveDatiSessioneLocale({ rotazioni, coloriExtra, gruppi, autocompleteValori, indennita, valoreTicket, conteggioConfigs });
     }

@@ -1122,7 +1122,7 @@ export default function VistaCalendario({ C }){
                   <div style={{display:"flex",justifyContent:"flex-end"}}><PulsanteOrdineAB/></div>
                   {!isTurnazione&&(
                     <div style={{background:T.surface,border:`1px solid ${T.border}`,borderRadius:14,overflow:"hidden"}}>
-                      <div onClick={()=>updateConteggioConfig(reportId, {...cfg, modelliInclusi: inclusi.length===0 ? ["__nessuno__"] : []})}
+                      <div data-premi="1" onClick={()=>updateConteggioConfig(reportId, {...cfg, modelliInclusi: inclusi.length===0 ? ["__nessuno__"] : []})}
                         style={{display:"flex",alignItems:"center",padding:"12px 14px",cursor:"pointer"}}>
                         <div style={{width:20,height:20,borderRadius:6,marginRight:12,flexShrink:0,
                           border:`2px solid ${inclusi.length===0?accent:T.border}`,
@@ -1147,7 +1147,7 @@ export default function VistaCalendario({ C }){
                           const colore = m?.coloreCustom||colByTime(m.inizio);
                           return (
                             <div key={m.id} style={{borderBottom:i<arr.length-1?`1px solid ${T.border}`:"none"}}>
-                              <div onClick={()=>toggleModello(m)}
+                              <div data-premi="1" onClick={()=>toggleModello(m)}
                                 style={{display:"flex",alignItems:"center",padding:"12px 14px",cursor:"pointer"}}>
                                 <div style={{width:20,height:20,borderRadius:6,marginRight:12,flexShrink:0,
                                   border:`2px solid ${selezionato?colore:T.border}`,

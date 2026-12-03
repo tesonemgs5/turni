@@ -299,6 +299,9 @@ function AppInterno({ session }){
         </div>
       )}
       <style>{`
+        /* feedback alla pressione: la riga si scurisce e rimpicciolisce appena la tocchi */
+        [data-premi]{transition:transform .08s ease,opacity .08s ease;-webkit-tap-highlight-color:transparent}
+        [data-premi]:active{transform:scale(.97);opacity:.6}
         @keyframes calSlideOutLeft { from { transform:translateX(0); opacity:1; } to { transform:translateX(-100%); opacity:0; } }
         @keyframes calSlideOutRight { from { transform:translateX(0); opacity:1; } to { transform:translateX(100%); opacity:0; } }
         @keyframes calSlideInLeft { from { transform:translateX(100%); opacity:0; } to { transform:translateX(0); opacity:1; } }
