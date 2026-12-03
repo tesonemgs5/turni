@@ -32,6 +32,7 @@ import { ordinaModelliInGruppo } from "./26-ordine-modelli";
 import { BackupPerModelloPulsante, StatoSync } from "./20-backup-modelli";
 import { BackupModelliConfigEStato } from "./22-backup-stato";
 import { SUPABASE_CONFIGURATO } from "./42-regola-supabase";
+import { PulsantiAntipausa } from "./54-avviso-supabase";
 import { tempoModelloDaOrari } from "./31-identita-modello";
 import { idDispositivo } from "./44-id-dispositivo";
 
@@ -2199,6 +2200,13 @@ export default function VistaModelli({ C }){
         <div style={{fontSize:10.5,color:T.sub,marginTop:4,lineHeight:1.4}}>
           {dispositivoInModifica?"La ricezione automatica è sospesa su questo dispositivo. Un dispositivo che modifica prende il ruolo attivo; gli altri ricevono gli aggiornamenti.":syncAuto?"Le novità fatte su altri dispositivi arrivano da sole (solo lettura da Supabase).":"Le novità arrivano solo quando premi «Sincronizza ora»."}
         </div>
+        {SUPABASE_CONFIGURATO && (
+          <div style={{marginTop:12,padding:"10px 12px",background:T.s2,border:`1px solid ${T.border}`,borderRadius:10}}>
+            <div style={{fontSize:12,fontWeight:800,color:T.text,marginBottom:4}}>🛟 Anti-pausa Supabase (manuale)</div>
+            <div style={{fontSize:10.5,color:T.sub,marginBottom:8,lineHeight:1.4}}>Se Supabase va in pausa o non risponde: l'app resta in locale, qui puoi riattivarlo con un clic.</div>
+            <PulsantiAntipausa T={T}/>
+          </div>
+        )}
         <div style={{marginTop:12,padding:"10px 12px",background:T.s2,border:`1px solid ${T.border}`,borderRadius:10}}>
           <div style={{fontSize:12,fontWeight:800,color:T.text,marginBottom:8}}>🗄️ Backup automatici (dentro Supabase)</div>
           <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:6}}>
