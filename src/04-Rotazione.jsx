@@ -1,6 +1,9 @@
 import { chiaveArchivioLocale, normalizzaChiaveArchivio } from "./48-archivio-locale.js";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
+import { righeStoricoDaDiff, aggiungiAlloStorico } from "./50-storico-eventi.js";
+import { controlliCoerenza } from "./51-controlli-coerenza.js";
+import { calcolaOrdineVisuale } from "./26-ordine-modelli.js";
 import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati, impostaRegistratoreAllarmi } from "./47-allarme-dati.js";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
@@ -1534,6 +1537,26 @@ function registraDifferenzeLocali(prec, nuovo) {
       const motivo = motivoAllarmeRimozione({ scomparsi, remoto, contesto: ctx });
       if (motivo) registraAllarmeDati({ tipo: "scomparsi", motivo, contesto: ctx || "Salvataggio locale", scomparsi });
     } catch (e) { console.warn("controllo turni scomparsi fallito:", e); }
+    // Storico durevole degli eventi (chi, quando, cosa, modello, ordine A e B) e controlli di coerenza: solo in locale.
+    try {
+      if (prec.events && nuovo.events) {
+        const calsS = nuovo.calendars || prec.calendars;
+        const modS = nuovo.modelli || prec.modelli || [];
+        const A = appiattisciEventi(prec.events), B = appiattisciEventi(nuovo.events);
+        const mainId = (calsS || []).find(c => c.isMain)?.id;
+        const ordMappa = (o) => { try { return new Map(calcolaOrdineVisuale(modS, prec.gruppi || [], mainId, o).map((m, i) => [String(m.id), i])); } catch { return new Map(); } };
+        const infoS = { dispositivo: idDispositivo(), origine: remoto ? "remoto" : "locale", contesto: ctx || "", nomeCal: (c) => nomeCal(calsS, c), modelli: modS };
+        let righe = righeStoricoDaDiff(A, B, infoS, CAMPI_EVENTO);
+        if (righe.length) righe = righeStoricoDaDiff(A, B, { ...infoS, ordineA: ordMappa("A"), ordineB: ordMappa("B") }, CAMPI_EVENTO);
+        aggiungiAlloStorico(righe);
+        if (righe.length) {
+          for (const an of controlliCoerenza({ events: nuovo.events, modelli: modS, calendars: calsS })) {
+            registraAllarmeDati({ tipo: "coerenza", motivo: an.testo, contesto: "Controllo di coerenza", scomparsi: [{ id: an.chiave, dk: "?", label: an.testo }] });
+            registraAttivita("⚠️ Controllo di coerenza", an.testo, { chiave: `coerenza|${an.chiave}`, supabase: "n/a", esito: "Errore", ids: an.ids });
+          }
+        }
+      }
+    } catch (e) { console.warn("storico eventi / controlli di coerenza falliti:", e); }
     const blocchi = [];
     if (prec.events && nuovo.events) { const d = diffEventi(prec, nuovo); if (d) blocchi.push(["Turni", "ev", d]); }
     if (prec.modelli && nuovo.modelli) { const d = diffModelli(prec, nuovo); if (d) blocchi.push(["Modelli", "mod", d]); }

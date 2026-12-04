@@ -131,6 +131,7 @@ const DESCRIZIONI = {
   scomparsi: "Il telefono ha TOLTO questi turni dal salvataggio locale e non risulta una tua azione.",
   avvio: "All'apertura dell'app il salvataggio locale NON contiene più questi turni, che erano stati salvati correttamente l'ultima volta.",
   invisibili: "Questi turni SONO nel salvataggio locale ma l'app non li ha in memoria: per questo non li vedi nel calendario. È un errore dell'app.",
+  coerenza: "I dati salvati hanno un'anomalia (vedi il motivo). Non è stato perso niente: serve a farti controllare.",
   ordine: "Un dato stava andando su Supabase SALTANDO il salvataggio locale (o cancellato su Supabase prima che sul telefono). Il flusso deve essere sempre: telefono prima, Supabase dopo.",
 };
 
