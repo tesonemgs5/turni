@@ -62,3 +62,43 @@ test("perEvento (per id) resta disponibile con la prima occorrenza", () => {
   assert.equal(r.perEvento.a.collegatoDateKey, "2026-11-11");
   assert.equal(r.perEvento.r1.collegatoDateKey, "2026-10-18");
 });
+
+import { scegliUnoPerGiorno, abbinaConRegolaGiorno } from "../src/43-collegamenti-pi.js";
+
+const ev = (id, dateKey, calId) => ({ id, dateKey, calId });
+const ctxBase = { calPrincipaleId: "T", giorniConTurno: new Set(), ordineCal: new Map([["T", 0], ["FU", 1], ["PR", 2]]) };
+
+test("caso reale: P RC PI in PR e PI RC in TURNI lo stesso giorno scalano UNA sola domenica", () => {
+  const dom = [ev("d1", "2026-10-18", "T"), ev("d2", "2026-10-25", "T"), ev("d3", "2026-11-01", "T"), ev("d4", "2026-11-22", "T")];
+  const rc = [
+    ev("a", "2026-11-11", "T"), ev("p1", "2026-11-11", "PR"),
+    ev("b", "2026-11-13", "T"), ev("p2", "2026-11-13", "PR"),
+    ev("c", "2026-12-04", "T"),
+  ];
+  const r = abbinaConRegolaGiorno(dom, rc, ctxBase);
+  assert.equal(occ(r, "2026-11-11", "a").collegatoDateKey, "2026-10-18");
+  assert.equal(occ(r, "2026-11-13", "b").collegatoDateKey, "2026-10-25");
+  assert.equal(occ(r, "2026-12-04", "c").collegatoDateKey, "2026-11-01");
+  assert.equal(occ(r, "2026-11-11", "p1").escluso, true);
+  assert.equal(occ(r, "2026-11-13", "p2").escluso, true);
+});
+
+test("TURNI vuoto: vale il riposo programmato in PR (figurativo)", () => {
+  const r = abbinaConRegolaGiorno([ev("d1", "2026-10-18", "T")], [ev("p", "2026-11-11", "PR")], ctxBase);
+  assert.equal(occ(r, "2026-11-11", "p").collegatoDateKey, "2026-10-18");
+  assert.equal(occ(r, "2026-11-11", "p").programmato, true);
+});
+
+test("TURNI ha un altro turno vero: il riposo programmato in PR non scala niente", () => {
+  const ctx = { ...ctxBase, giorniConTurno: new Set(["2026-11-11"]) };
+  const r = abbinaConRegolaGiorno([ev("d1", "2026-10-18", "T")], [ev("p", "2026-11-11", "PR")], ctx);
+  assert.equal(occ(r, "2026-11-11", "p").escluso, true);
+  assert.equal(occ(r, "2026-10-18", "d1").collegatoDateKey, null);
+});
+
+test("al massimo un riposo al giorno anche fra calendari non principali", () => {
+  const s = scegliUnoPerGiorno([ev("x", "2026-11-11", "PR"), ev("y", "2026-11-11", "FU")], ctxBase);
+  assert.equal(s.contati.length, 1);
+  assert.equal(s.contati[0].id, "y");
+  assert.equal(s.esclusi.length, 1);
+});

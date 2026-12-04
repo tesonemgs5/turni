@@ -50,3 +50,65 @@ export function abbinaPianoIncentivanteRiposi(eventiPI, eventiRc) {
   dateDiId.forEach((date, id) => { if (date.length > 1) duplicati[id] = date; });
   return { perEvento, perOccorrenza, duplicati };
 }
+
+// ═══════════════════════════════════════════════════════════════
+// Regola "un solo evento al giorno" per Piano Incentivante e RC PI.
+// - Se nel calendario principale (TURNI) c'e' un evento dello stesso tipo, conta solo quello.
+// - Se TURNI ha un altro turno vero (PP a pagamento e PP a protrazione non contano come turni),
+//   gli eventi degli altri calendari (FU, PR...) di quel giorno sono annullati.
+// - Se TURNI non ha turni veri, vale il primo evento degli altri calendari ("programmato", figurativo).
+// - Al massimo un evento al giorno: mai due domeniche scalate nello stesso giorno.
+// candidati: [{ id, dateKey, calId }]
+// ctx: { calPrincipaleId, giorniConTurno: Set<dateKey>, ordineCal: Map<calId, indice> }
+// Ritorna { contati: [{id,dateKey,calId,programmato}], esclusi: [{id,dateKey,calId,motivo}] }
+// ═══════════════════════════════════════════════════════════════
+export function scegliUnoPerGiorno(candidati, ctx) {
+  const { calPrincipaleId, giorniConTurno = new Set(), ordineCal = new Map() } = ctx || {};
+  const perGiorno = new Map();
+  (candidati || []).forEach((e) => {
+    if (!perGiorno.has(e.dateKey)) perGiorno.set(e.dateKey, []);
+    perGiorno.get(e.dateKey).push(e);
+  });
+  const contati = [];
+  const esclusi = [];
+  const idx = (c) => (ordineCal.has(c) ? ordineCal.get(c) : 999);
+  const perId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const [dateKey, lista] of perGiorno) {
+    const principali = lista.filter((e) => e.calId === calPrincipaleId).sort(perId);
+    const altri = lista.filter((e) => e.calId !== calPrincipaleId)
+      .sort((a, b) => idx(a.calId) - idx(b.calId) || perId(a, b));
+    let vincente = null;
+    if (principali.length > 0) {
+      vincente = { ...principali[0], programmato: false };
+      principali.slice(1).forEach((e) => esclusi.push({ ...e, motivo: "un solo evento al giorno" }));
+      altri.forEach((e) => esclusi.push({ ...e, motivo: "vale TURNI" }));
+    } else if (giorniConTurno.has(dateKey)) {
+      altri.forEach((e) => esclusi.push({ ...e, motivo: "in TURNI c'e' un altro turno" }));
+    } else if (altri.length > 0) {
+      vincente = { ...altri[0], programmato: true };
+      altri.slice(1).forEach((e) => esclusi.push({ ...e, motivo: "un solo evento al giorno" }));
+    }
+    if (vincente) contati.push(vincente);
+  }
+  return { contati, esclusi };
+}
+
+// Abbina come prima, ma dopo aver applicato la regola "un solo evento al giorno".
+// Gli eventi esclusi restano in perOccorrenza/perEvento con escluso:true e il motivo.
+export function abbinaConRegolaGiorno(eventiPI, eventiRc, ctx) {
+  const sPI = scegliUnoPerGiorno(eventiPI, ctx);
+  const sRc = scegliUnoPerGiorno(eventiRc, ctx);
+  const r = abbinaPianoIncentivanteRiposi(sPI.contati, sRc.contati);
+  const k = (e) => chiaveOccorrenza(e.dateKey, e.id);
+  const segna = (arr, tipo) => arr.forEach((e) => {
+    const info = { tipo, collegatoId: null, collegatoDateKey: null, escluso: true, motivoEscluso: e.motivo };
+    r.perOccorrenza[k(e)] = info;
+    if (!r.perEvento[e.id]) r.perEvento[e.id] = info;
+  });
+  segna(sPI.esclusi, "piano_incentivante");
+  segna(sRc.esclusi, "rc_pi");
+  [...sPI.contati, ...sRc.contati].forEach((e) => {
+    if (e.programmato && r.perOccorrenza[k(e)]) r.perOccorrenza[k(e)].programmato = true;
+  });
+  return r;
+}

@@ -20,7 +20,7 @@ import { trovaModelloIdentita, tempoDaEvento } from "./31-identita-modello";
 import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria } from "./24-fasce-indennita";
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
-import { abbinaPianoIncentivanteRiposi } from "./43-collegamenti-pi";
+import { abbinaConRegolaGiorno } from "./43-collegamenti-pi";
 import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, aggiornaRevisioneBaseLocale, righeModificateDaAltri, haPassaggioRuoloConfermato } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
@@ -2195,20 +2195,24 @@ export function useAppCore(session){
   // collegatoDateKey } — un Piano Incentivante è collegato a UN SOLO RC PI
   // (quello più vecchio libero al momento del consumo) e viceversa.
   function computeStornoPI(){
-    const eventiPI = [];    // { id, dateKey } - Piani Incentivanti di domenica
-    const eventiRcPi = [];  // { id, dateKey } - giorni di RC PI presi
+    const eventiPI = [];    // { id, dateKey, calId } - Piani Incentivanti di domenica
+    const eventiRcPi = [];  // { id, dateKey, calId } - giorni di RC PI presi
+    const giorniConTurno = new Set(); // giorni in cui TURNI ha un turno vero (PP a pagamento/protrazione esclusi)
+    const calPrincipale = store.calendars.find(c=>c.isMain)||null;
     for(const [dateKey, calMap] of Object.entries(store.events)){
       for(const [calId, evts] of Object.entries(calMap)){
         for(const e of evts){
+          if(calPrincipale && calId===calPrincipale.id && !tipoProtrazionePerOrdine(e.modelloId)) giorniConTurno.add(dateKey);
           const tipo = tipoModelloPI(e.modelloId);
-          if(tipo==="piano_incentivante" && eDomenica(dateKey)) eventiPI.push({ id:e.id, dateKey });
-          else if(tipo==="rc_pi") eventiRcPi.push({ id:e.id, dateKey });
+          if(tipo==="piano_incentivante" && eDomenica(dateKey)) eventiPI.push({ id:e.id, dateKey, calId });
+          else if(tipo==="rc_pi") eventiRcPi.push({ id:e.id, dateKey, calId });
         }
       }
     }
-    // La regola e' sempre la stessa (il 1° riposo con la 1ª domenica, ecc.), ma ogni evento si distingue
-    // per data + id: eventi con lo stesso id non si rubano il collegamento (vedi 43-collegamenti-pi.js).
-    return abbinaPianoIncentivanteRiposi(eventiPI, eventiRcPi);
+    // Un solo evento al giorno (vale TURNI, poi gli altri calendari in ordine) e poi la regola di sempre
+    // (il 1° riposo con la 1ª domenica, ecc.). Vedi 43-collegamenti-pi.js.
+    const ordineCal = new Map(store.calendars.map((c,i)=>[c.id,i]));
+    return abbinaConRegolaGiorno(eventiPI, eventiRcPi, { calPrincipaleId: calPrincipale ? calPrincipale.id : null, giorniConTurno, ordineCal });
   }
   function calcolaEventiGiorno(key, calIds=null){
     const calList = calIds || selectedCalIds;

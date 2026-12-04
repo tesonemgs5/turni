@@ -3097,12 +3097,20 @@ export default function VistaModelli({ C }){
                     ⚠️ Stesso evento (stesso id) anche il {altre.join(", ")}: duplicato
                   </div>
                 ) : null;
+                if(info && info.escluso) return (
+                  <>
+                    <div style={{color:cardSubColor,fontSize:13,marginTop:3,fontWeight:700}}>
+                      {`⊘ Non conta: ${info.motivoEscluso}`}
+                    </div>
+                    {avviso}
+                  </>
+                );
                 if(!info || !info.collegatoDateKey) return avviso;
                 const [y,mm,d] = info.collegatoDateKey.split("-");
                 const dataFmt = `${d}/${mm}/${y}`;
                 const etichetta = tipoPIEvt==="piano_incentivante"
                   ? `↔ Recuperato con riposo del ${dataFmt}`
-                  : `↔ Riposo per Piano Incentivante del ${dataFmt}`;
+                  : `↔ Riposo per Piano Incentivante del ${dataFmt}${info.programmato?" · programmato":""}`;
                 return (
                   <>
                     <div style={{color:cardSubColor,fontSize:13,marginTop:3,fontWeight:700}}>
