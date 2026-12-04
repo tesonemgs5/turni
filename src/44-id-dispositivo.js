@@ -114,6 +114,19 @@ export function righeModificateDaAltri(ch, mioId) {
   );
 }
 
+// Righe arrivate da Supabase che NON sono passate dal locale di nessun dispositivo: senza ID dispositivo
+// valido in modificato_da (scritte direttamente su Supabase, da script, dashboard o altro). Il flusso
+// giusto e' sempre: locale di un dispositivo -> Supabase -> altri dispositivi. Qui si trovano le eccezioni.
+export function righeSenzaPassaggioLocale(ch) {
+  if (!ch) return [];
+  return TABELLE_RIGHE.flatMap((t) =>
+    Array.isArray(ch[t])
+      ? ch[t].filter((r) => r && r.id != null && (!r.modificato_da || !FORMATO.test(String(r.modificato_da))))
+        .map((r) => ({ tabella: t, id: String(r.id), dk: r.date_key || "?", nome: r.label || r.titolo || r.name || r.nome || String(r.id).slice(0, 8), motivo: "nessun dispositivo l'ha salvata in locale prima" }))
+      : []
+  );
+}
+
 // In qualunque sincronizzazione, toglie le righe gia' scritte da QUESTO dispositivo:
 // Supabase ne conserva il backup, ma non deve rimandarne l'eco allo stesso dispositivo.
 // Le righe di altri dispositivi e quelle senza origine nota restano; le eliminazioni non hanno origine.

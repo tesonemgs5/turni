@@ -21,7 +21,7 @@ import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaConRegolaGiorno } from "./43-collegamenti-pi";
-import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, aggiornaRevisioneBaseLocale, righeModificateDaAltri, haPassaggioRuoloConfermato } from "./44-id-dispositivo";
+import { idDispositivo, filtraModificheAltriDispositivi, impostazioniScrittaDaMe, unisciConfigPerReport, leggiStatoModificaDispositivo, marcaDispositivoInModifica, autorizzaRicezioneSupabase, aggiornaRevisioneBaseLocale, righeModificateDaAltri, haPassaggioRuoloConfermato, righeSenzaPassaggioLocale } from "./44-id-dispositivo";
 import { SUPABASE_CONFIGURATO, CONTROLLI_AUTOMATICI_SUPABASE, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase";
 import {
   FASCE_AUTOMATICHE_DEFAULT, FESTIVITA_DEFAULT_ATTIVE, MONTHS, NOMI_GIORNI_IT, PALETTE, COLORE_H24,
@@ -4005,6 +4005,16 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
       // Le righe scritte da questo dispositivo sono già in locale; le altre si applicano solo
       // quando il registro condiviso conferma che questo dispositivo non è l'editor attivo.
       const ch = filtraModificheAltriDispositivi(chGrezzo, mioId);
+      // ALLARME ROSSO: dati arrivati su Supabase senza passare dal locale di un dispositivo, che ora Supabase copia qui.
+      // (Non con lo scarico completo: li' le righe vecchie senza origine sono normali.)
+      if(!vecchio){
+        try{
+          const senza = righeSenzaPassaggioLocale(chGrezzo);
+          if(senza.length){
+            registraAllarmeDati({ tipo:"supabase-diretto", motivo:`${senza.length} righe da Supabase senza passaggio dal locale`, contesto:"Sincronizzazione da Supabase", scomparsi:senza.map(x=>({ id:`${x.tabella}:${x.id}`, dk:x.dk, label:`${x.tabella} · ${x.nome}` })) });
+          }
+        }catch(e){ console.warn("controllo righe senza passaggio dal locale fallito:", e); }
+      }
       let elim = ch.eliminati||[];
       if(vecchio){
         const srv = t=>new Set((chGrezzo[t]||[]).map(r=>String(r.id))); // elenco COMPLETO del server, non filtrato

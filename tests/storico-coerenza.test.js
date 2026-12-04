@@ -39,3 +39,19 @@ test("coerenza: stesso id in piu' giorni e riposi senza domenica", () => {
   const tipi = controlliCoerenza({ events, modelli, calendars: [] }).map((a) => a.tipo).sort();
   assert.deepEqual(tipi, ["duplicato", "riposo-senza-domenica"]);
 });
+
+import { righeSenzaPassaggioLocale } from "../src/44-id-dispositivo.js";
+
+test("Supabase diretto: righe senza ID dispositivo valido sono segnalate, quelle di un dispositivo no", () => {
+  const ch = {
+    events: [
+      { id: "a", modificato_da: "D-ABC123", date_key: "2026-11-11", label: "X" },
+      { id: "b", modificato_da: null, date_key: "2026-11-12", label: "Y" },
+      { id: "c", modificato_da: "script", date_key: "2026-11-13", label: "Z" },
+    ],
+    modelli: [{ id: "m", modificato_da: "", titolo: "PI" }],
+  };
+  const r = righeSenzaPassaggioLocale(ch);
+  assert.deepEqual(r.map((x) => `${x.tabella}:${x.id}`).sort(), ["events:b", "events:c", "modelli:m"]);
+  assert.deepEqual(righeSenzaPassaggioLocale({ events: [{ id: "a", modificato_da: "D-ABC123" }] }), []);
+});
