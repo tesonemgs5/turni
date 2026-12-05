@@ -55,3 +55,23 @@ test("sonda senza chiavi nella build: non ok e nessuna richiesta", async () => {
 test("in modalita' locale / senza chiavi il popup resta spento", () => {
   assert.equal(m.supabaseAttivoInApp(), false);
 });
+
+test("riprove: un errore passeggero al lancio non genera avviso", async () => {
+  const esiti = [{ ok: false, vivo: false, stato: 0, errore: "Failed to fetch" }, { ok: true, vivo: true, stato: 200 }];
+  let n = 0;
+  const r = await m.sondaSupabaseConRiprove({ sonda: async () => esiti[n++], attendi: async () => {} });
+  assert.equal(r.vivo, true); assert.equal(r.tentativi, 2);
+});
+
+test("riprove: errore reale dopo 3 tentativi, con il motivo", async () => {
+  let n = 0;
+  const r = await m.sondaSupabaseConRiprove({ sonda: async () => { n++; return { ok: false, vivo: false, stato: 0, errore: "timeout" }; }, attendi: async () => {} });
+  assert.equal(n, 3); assert.equal(r.vivo, false); assert.equal(r.tentativi, 3);
+  assert.equal(m.motivoSonda(r), "timeout, nessuna risposta");
+  assert.equal(m.motivoSonda({ stato: 503 }), "errore del server 503");
+});
+
+test("riprove: una risposta 401 vale come server vivo (progetto non in pausa)", async () => {
+  const r = await m.sondaSupabaseConRiprove({ sonda: async () => ({ ok: false, vivo: true, stato: 401 }), attendi: async () => {} });
+  assert.equal(r.vivo, true); assert.equal(r.tentativi, 1);
+});

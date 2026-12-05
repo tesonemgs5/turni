@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { traccia } from "./51-scatola-nera.js";
 import {
-  sondaSupabase, avviaWorkflow, attendiRipresa, leggiTokenGh, salvaTokenGh, urlDashboard,
+  sondaSupabase, sondaSupabaseConRiprove, motivoSonda, avviaWorkflow, attendiRipresa, leggiTokenGh, salvaTokenGh, urlDashboard,
   supabaseAttivoInApp, WORKFLOW_ANTIPAUSA, WORKFLOW_RIATTIVA, REPO_GITHUB,
 } from "./53-riattiva-supabase.js";
 
@@ -58,8 +58,8 @@ export function PulsantiAntipausa({ T, onRipreso, chiudiDopo }) {
     traccia("Connessione", "Riprova manuale Supabase");
     setMessaggio("Controllo…");
     const s = await sondaSupabase();
-    if (s.ok) { setFase("ok"); setMessaggio("✅ Supabase risponde."); if (onRipreso) onRipreso(); if (chiudiDopo) setTimeout(chiudiDopo, 1200); }
-    else setMessaggio(`Ancora nessuna risposta (${s.stato || s.errore}).`);
+    if (s.vivo) { setFase("ok"); setMessaggio("✅ Supabase risponde."); if (onRipreso) onRipreso(); if (chiudiDopo) setTimeout(chiudiDopo, 1200); }
+    else setMessaggio(`Ancora nessuna risposta (${motivoSonda(s)}).`);
   }
 
   const occupato = fase === "invio" || fase === "attesa";
@@ -93,6 +93,7 @@ export function PulsantiAntipausa({ T, onRipreso, chiudiDopo }) {
 const INTERVALLO_CONTROLLO_MS = 30 * 60 * 1000;
 export function AvvisoSupabase({ T, apriTick }) {
   const [aperto, setAperto] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const giaMostrato = useRef(false);
   const inCorso = useRef(false);
   useEffect(() => { if (apriTick) setAperto(true); }, [apriTick]);
@@ -105,12 +106,15 @@ export function AvvisoSupabase({ T, apriTick }) {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       inCorso.current = true;
       try {
-        const s = await sondaSupabase();
-        if (!vivo) return;
-        if (s.ok) { giaMostrato.current = false; return; }
+        // 3 tentativi distanziati: l'avviso compare solo per un errore reale, non per la rete ancora in avvio.
+        const s = await sondaSupabaseConRiprove({ siFerma: () => !vivo });
+        if (!vivo || s.annullato) return;
+        if (s.vivo) { giaMostrato.current = false; return; }
         if (giaMostrato.current) return;
         giaMostrato.current = true;
-        traccia("ALLARME Supabase", `Supabase non risponde (${s.stato || s.errore}); probabile pausa per inattività. L'app continua in locale`);
+        const m = motivoSonda(s);
+        traccia("ALLARME Supabase", `Supabase non risponde dopo ${s.tentativi} tentativi (${m}); probabile pausa per inattività. L'app continua in locale`);
+        setMotivo(`${m}, dopo ${s.tentativi} tentativi`);
         setAperto(true);
       } finally { inCorso.current = false; }
     }
@@ -128,6 +132,7 @@ export function AvvisoSupabase({ T, apriTick }) {
       <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 18, maxWidth: 380, width: "100%", maxHeight: "92vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 10, color: T.text }}>
         <div style={{ fontSize: 17, fontWeight: 900 }}>⚠️ Supabase non risponde</div>
         <div style={{ fontSize: 12.5, color: T.sub, lineHeight: 1.45 }}>
+          {motivo && <div style={{ marginBottom: 6 }}>Errore rilevato: <b>{motivo}</b>.</div>}
           Probabilmente il progetto è in <b>pausa per inattività</b> (piano gratuito). I tuoi turni sono al sicuro: l'app continua a funzionare in locale e il backup riprende appena Supabase torna online.
         </div>
         <PulsantiAntipausa T={T} onRipreso={() => { giaMostrato.current = false; }} chiudiDopo={() => setAperto(false)} />

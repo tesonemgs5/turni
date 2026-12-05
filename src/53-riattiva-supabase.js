@@ -35,9 +35,12 @@ export function urlDashboard() {
   return ref ? `https://supabase.com/dashboard/project/${ref}` : "https://supabase.com/dashboard";
 }
 
-// Una richiesta vera al database (la stessa dell'anti-pausa su GitHub). ok=true solo con risposta 2xx.
+// Una richiesta vera al database (la stessa dell'anti-pausa su GitHub).
+//  ok   = risposta 2xx.
+//  vivo = il server ha risposto con un codice sotto 500 (anche 401/403/404): il progetto NON e' in pausa.
+// Errore reale = nessuna risposta (rete, timeout) oppure errore del server (5xx).
 export async function sondaSupabase({ timeoutMs = 8000 } = {}) {
-  if (!URL_SUPABASE || !CHIAVE_ANON) return { ok: false, stato: 0, errore: "chiavi assenti" };
+  if (!URL_SUPABASE || !CHIAVE_ANON) return { ok: false, vivo: false, stato: 0, errore: "chiavi assenti" };
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const t = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
@@ -45,10 +48,35 @@ export async function sondaSupabase({ timeoutMs = 8000 } = {}) {
       headers: { apikey: CHIAVE_ANON, Authorization: `Bearer ${CHIAVE_ANON}` },
       signal: ctrl ? ctrl.signal : undefined, cache: "no-store",
     });
-    return { ok: r.ok, stato: r.status };
+    return { ok: r.ok, vivo: r.status > 0 && r.status < 500, stato: r.status };
   } catch (e) {
-    return { ok: false, stato: 0, errore: e?.name === "AbortError" ? "timeout" : (e?.message || "rete") };
+    return { ok: false, vivo: false, stato: 0, errore: e?.name === "AbortError" ? "timeout" : (e?.message || "rete") };
   } finally { if (t) clearTimeout(t); }
+}
+
+// Testo del motivo, per popup e Log (es. "timeout", "errore del server 503").
+export function motivoSonda(s) {
+  if (!s) return "nessuna risposta";
+  if (s.stato >= 500) return `errore del server ${s.stato}`;
+  if (s.errore === "timeout") return "timeout, nessuna risposta";
+  if (s.errore) return `rete: ${s.errore}`;
+  return s.stato ? `risposta ${s.stato}` : "nessuna risposta";
+}
+
+// Controllo con riprove: l'errore e' "reale" solo se TUTTI i tentativi falliscono
+// (al lancio la rete del telefono puo' non essere ancora pronta).
+export async function sondaSupabaseConRiprove({
+  tentativi = 3, pauseMs = [20000, 40000], timeoutMs = 15000,
+  sonda = sondaSupabase, attendi = (ms) => new Promise(r => setTimeout(r, ms)), siFerma = () => false,
+} = {}) {
+  let ultima = null;
+  for (let i = 0; i < tentativi; i++) {
+    if (siFerma()) return { ok: false, vivo: false, annullato: true, tentativi: i };
+    ultima = await sonda({ timeoutMs });
+    if (ultima.vivo) return { ...ultima, tentativi: i + 1 };
+    if (i < tentativi - 1) await attendi(pauseMs[i] ?? pauseMs[pauseMs.length - 1] ?? 20000);
+  }
+  return { ...ultima, tentativi };
 }
 
 // Fa partire un workflow GitHub a mano (workflow_dispatch).
@@ -82,7 +110,7 @@ export async function attendiRipresa({ ogniMs = 15000, maxMs = 15 * 60 * 1000, s
     if (siFerma()) return false;
     const s = await sondaSupabase();
     alGiro(Math.round((Date.now() - inizio) / 1000), s);
-    if (s.ok) { traccia("Connessione", "Supabase torna a rispondere"); return true; }
+    if (s.vivo) { traccia("Connessione", "Supabase torna a rispondere"); return true; }
   }
   traccia("ALLARME Supabase", "Supabase non risponde ancora dopo 15 minuti dalla riattivazione");
   return false;
