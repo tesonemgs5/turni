@@ -1,6 +1,7 @@
 package com.turni.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -423,5 +425,38 @@ public class TurniFilePlugin extends Plugin {
         ret.put("items", items);
         ret.put("inCorso", incorso);
         call.resolve(ret);
+    }
+
+    /**
+     * Apre un file della cache con l'app predefinita di Android (ACTION_VIEW).
+     * Non usa il plugin Share, quindi non dipende dal suo blocco "condivisione in corso".
+     * Parametri: nome (file dentro la cache dell'app), mime.
+     */
+    @PluginMethod
+    public void apriFile(PluginCall call) {
+        try {
+            String nome = call.getString("nome", "");
+            String mime = call.getString("mime", "");
+            if (nome == null || nome.isEmpty() || nome.contains("/") || nome.contains("..")) {
+                call.reject("Nome file non valido");
+                return;
+            }
+            if (mime == null || mime.isEmpty()) mime = "*/*";
+            File f = new File(getContext().getCacheDir(), nome);
+            if (!f.isFile()) {
+                call.reject("File non trovato");
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("Nessuna app installata per aprire questo tipo di file");
+        } catch (Exception e) {
+            call.reject("Apertura non riuscita: " + e.getMessage());
+        }
     }
 }

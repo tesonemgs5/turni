@@ -96,6 +96,18 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
     setPeriodo(periodoIniziale());
   }
 
+  // Scarta il file mostrato e passa al successivo (se ce n'e').
+  async function scartaPrimo() {
+    const voce = coda[0];
+    if (voce) await scartaCondiviso(voce);
+    setCoda((c) => c.slice(1));
+    setGiorno(null);
+    setScelta(null);
+    setErrori([]);
+    setFase("scelta");
+    setPeriodo(periodoIniziale());
+  }
+
   async function collega() {
     if (!giorno || !scelta) return;
     setLavoro(true);
@@ -159,6 +171,40 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
       setLavoro(false);
     }
   }
+
+  const visibile = !sospeso && coda.length > 0;
+  const indietroRef = useRef(null);
+  indietroRef.current = () => {
+    if (lavoro) return;
+    if (fase !== "scelta") tornaAllaScelta();
+    else scartaPrimo();
+  };
+  const statoPush = useRef(false);
+  useEffect(() => {
+    if (!visibile) return undefined;
+    window.history.pushState({ riceviDocumento: true }, "");
+    statoPush.current = true;
+    const alIndietro = () => {
+      statoPush.current = false;
+      if (indietroRef.current) indietroRef.current();
+    };
+    window.addEventListener("popstate", alIndietro);
+    return () => {
+      window.removeEventListener("popstate", alIndietro);
+      // Chiusa senza tasto indietro: toglie lo stato aggiunto, cosi' non serve un tap in piu' per uscire.
+      if (statoPush.current) {
+        statoPush.current = false;
+        try { window.history.back(); } catch (e) { /* ignora */ }
+      }
+    };
+  }, [visibile]);
+  // Dopo un indietro che lascia la schermata aperta, rimette lo stato per il prossimo.
+  useEffect(() => {
+    if (visibile && !statoPush.current) {
+      window.history.pushState({ riceviDocumento: true }, "");
+      statoPush.current = true;
+    }
+  }, [fase, coda.length]);
 
   function tornaAllaScelta() {
     setFase("scelta");
@@ -254,6 +300,10 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
                 display: "block", width: "100%", background: T.s2, color: T.text,
                 border: `1px solid ${T.border}`, borderRadius: 10, padding: 13, fontWeight: 800, fontSize: 14,
               }}>🔎 Leggi i dati dal file</button>
+              <button type="button" disabled={lavoro} onClick={scartaPrimo} style={{
+                width: "100%", background: "transparent", color: T.sub, border: "none",
+                padding: 11, marginTop: 4, fontWeight: 800, fontSize: 14, cursor: "pointer",
+              }}>✕ Annulla</button>
             </>
           ) : (
             <>
@@ -274,10 +324,16 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
                   </span>
                 </button>
               ))}
-              <button type="button" disabled={lavoro} onClick={tornaAllaScelta} style={{
-                width: "100%", background: "transparent", color: T.sub, border: "none",
-                padding: 9, fontWeight: 700,
-              }}>‹ Indietro</button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" disabled={lavoro} onClick={tornaAllaScelta} style={{
+                  flex: 1, background: "transparent", color: T.sub, border: "none",
+                  padding: 9, fontWeight: 700, cursor: "pointer",
+                }}>‹ Indietro</button>
+                <button type="button" disabled={lavoro} onClick={scartaPrimo} style={{
+                  flex: 1, background: "transparent", color: T.sub, border: "none",
+                  padding: 9, fontWeight: 700, cursor: "pointer",
+                }}>✕ Annulla</button>
+              </div>
             </>
           )}
         </div>

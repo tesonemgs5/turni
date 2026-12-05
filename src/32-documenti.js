@@ -275,17 +275,42 @@ export async function inviaDocumento(id) {
       return { ok: true };
     }
     // Android: la condivisione legge dalla cache, quindi si fa una copia temporanea.
-    const copia = `invio-${d.id}-${nomeSicuro(d.nome)}`;
-    try { await Filesystem.deleteFile({ path: copia, directory: Directory.Cache }); } catch (e) { /* non c'era */ }
-    await Filesystem.copy({ from: d.path, directory: Directory.Data, to: copia, toDirectory: Directory.Cache });
-    const { uri } = await Filesystem.getUri({ path: copia, directory: Directory.Cache });
+    const { uri } = await copiaInCache(d);
     const { Share } = await import("@capacitor/share");
     await Share.share({ title: d.nome, dialogTitle: "Invia documento", url: uri });
     return { ok: true };
   } catch (e) {
     const msg = messaggio(e);
     if (/cancel|dismiss/i.test(msg)) return { ok: true, annullato: true };
+    // Il plugin Share a volte resta bloccato su "condivisione in corso": si apre il file con l'app di sistema.
+    if (/in progress/i.test(msg)) return await apriDocumento(id);
     return { ok: false, errore: msg };
+  }
+}
+
+// Copia temporanea del documento nella cache (serve a Share e ad "apri").
+async function copiaInCache(d) {
+  const { Filesystem, Directory } = await import("@capacitor/filesystem");
+  const copia = `invio-${d.id}-${nomeSicuro(d.nome)}`;
+  try { await Filesystem.deleteFile({ path: copia, directory: Directory.Cache }); } catch (e) { /* non c'era */ }
+  await Filesystem.copy({ from: d.path, directory: Directory.Data, to: copia, toDirectory: Directory.Cache });
+  const { uri } = await Filesystem.getUri({ path: copia, directory: Directory.Cache });
+  return { copia, uri };
+}
+
+// Apre il documento con l'app predefinita di Android (visualizzatore PDF, ecc.).
+// Sul web scarica il file.
+export async function apriDocumento(id) {
+  try {
+    const d = leggi().find((x) => x.id === id);
+    if (!d) return { ok: false, errore: "Documento non trovato" };
+    const { Capacitor } = await import("@capacitor/core");
+    if (!Capacitor.isNativePlatform()) return await inviaDocumento(id);
+    const { copia } = await copiaInCache(d);
+    await chiamaNativo("apriFile", { nome: copia, mime: d.mime || "" });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, errore: messaggio(e) };
   }
 }
 

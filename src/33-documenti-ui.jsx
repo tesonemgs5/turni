@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
-  documentiEvento, aggiungiDocumento, eliminaDocumento, inviaDocumento,
+  documentiEvento, aggiungiDocumento, eliminaDocumento, inviaDocumento, apriDocumento,
   anteprimaDocumento, sottoscrivi, leggiPeriodi, salvaPeriodi, nuovoIdPeriodo, periodoIniziale,
   testoPeriodo, UNITA_PERIODO, MAX_NUMERO_PERIODO,
 } from "./32-documenti";
@@ -156,7 +156,11 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
       const url = await anteprimaDocumento(d.id);
       if (url) { setAnteprima({ url, nome: d.nome }); return; }
     }
-    invia(d.id);
+    setErrore("");
+    setLavoro(true);
+    const r = await apriDocumento(d.id);
+    setLavoro(false);
+    if (!r.ok) setErrore(r.errore || "Apertura non riuscita");
   }
 
   const bottone = {
