@@ -45,12 +45,20 @@ export function controlliCoerenza({ events, modelli, calendars }) {
   for (const [k, lista] of perGiorno) {
     const [dk, t] = k.split("|");
     if (t === "piano_incentivante") crediti += 1; else consumi += 1;
-    const cal = [...new Set(lista.map((x) => x.calId))];
-    if (lista.length > 1) {
+    // Calendari diversi nello stesso giorno sono ammessi: e' un'anomalia solo se
+    // lo STESSO calendario ha piu' eventi dello stesso tipo nel giorno.
+    const perCalendario = new Map();
+    for (const x of lista) {
+      if (!perCalendario.has(x.calId)) perCalendario.set(x.calId, []);
+      perCalendario.get(x.calId).push(x);
+    }
+    const doppi = [...perCalendario.entries()].filter(([, l]) => l.length > 1);
+    if (doppi.length > 0) {
+      const inDoppio = doppi.flatMap(([, l]) => l);
       anomalie.push({
-        tipo: "doppio-riposo", chiave: `doppio|${k}|${lista.map((x) => x.id).sort().join(",")}`,
-        testo: `${t === "rc_pi" ? "Più riposi PI" : "Più Piani Incentivanti"} lo stesso giorno (${dk}) in ${cal.map(nomeCal).join(" + ")}: ne conta uno solo`,
-        ids: lista.map((x) => x.id),
+        tipo: "doppio-riposo", chiave: `doppio|${k}|${inDoppio.map((x) => x.id).sort().join(",")}`,
+        testo: `${t === "rc_pi" ? "Più riposi PI" : "Più Piani Incentivanti"} lo stesso giorno (${dk}) nello stesso calendario (${doppi.map(([c]) => nomeCal(c)).join(" + ")}): ne conta uno solo`,
+        ids: inDoppio.map((x) => x.id),
       });
     }
   }

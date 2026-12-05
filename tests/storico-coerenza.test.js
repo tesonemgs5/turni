@@ -23,14 +23,23 @@ test("coerenza: nessuna anomalia quando e' tutto a posto", () => {
   assert.deepEqual(controlliCoerenza({ events, modelli, calendars: [] }), []);
 });
 
-test("coerenza: caso reale, due riposi PI lo stesso giorno in TURNI e PR", () => {
+test("coerenza: due riposi PI lo stesso giorno in calendari diversi (TURNI e PR) sono ammessi", () => {
   const modelli = [{ id: "pi", titolo: "PIANO INCENTIVANTE" }, { id: "rc", titolo: "PI RECUPERO COMPENSATIVO" }, { id: "prc", titolo: "P RECUPERO COMPENSATIVO PI" }];
   const events = {
     "2026-10-18": { T: [{ id: "1", modelloId: "pi" }] }, "2026-10-25": { T: [{ id: "3", modelloId: "pi" }] },
     "2026-11-11": { T: [{ id: "2", modelloId: "rc" }], PR: [{ id: "4", modelloId: "prc" }] },
   };
-  const an = controlliCoerenza({ events, modelli, calendars: [{ id: "T", name: "TURNI" }, { id: "PR", name: "PR" }] });
-  assert.equal(an.length, 1); assert.equal(an[0].tipo, "doppio-riposo"); assert.match(an[0].testo, /TURNI \+ PR/);
+  assert.deepEqual(controlliCoerenza({ events, modelli, calendars: [{ id: "T", name: "TURNI" }, { id: "PR", name: "PR" }] }), []);
+});
+
+test("coerenza: due riposi PI lo stesso giorno nello STESSO calendario sono segnalati", () => {
+  const modelli = [{ id: "pi", titolo: "PIANO INCENTIVANTE" }, { id: "rc", titolo: "PI RECUPERO COMPENSATIVO" }];
+  const events = {
+    "2026-10-18": { T: [{ id: "1", modelloId: "pi" }] }, "2026-10-25": { T: [{ id: "3", modelloId: "pi" }] },
+    "2026-11-11": { T: [{ id: "2", modelloId: "rc" }, { id: "4", modelloId: "rc" }] },
+  };
+  const an = controlliCoerenza({ events, modelli, calendars: [{ id: "T", name: "TURNI" }] });
+  assert.equal(an.length, 1); assert.equal(an[0].tipo, "doppio-riposo"); assert.match(an[0].testo, /stesso calendario \(TURNI\)/);
 });
 
 test("coerenza: stesso id in piu' giorni e riposi senza domenica", () => {
