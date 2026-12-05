@@ -26,6 +26,7 @@ import AGGIORNAMENTI_APP from "./aggiornamenti.json";
 import { QuartineSection } from "./16-QuartineSection";
 import { SezioneDocumenti, DocumentiScheda, useDocumentiVersione } from "./33-documenti-ui";
 import { haDocumenti, eliminaDocumentiEvento, documentiEvento, idGiorno } from "./32-documenti";
+import { GIORNI_PREAVVISO_SCADENZA_PI } from "./43-collegamenti-pi";
 import { scaricaFileTesto } from "./18-scarica-file";
 import { classeModelloA, ordinaClassiA, ordinaPerInizio } from "./21-ordine";
 import { ordinaModelliInGruppo } from "./26-ordine-modelli";
@@ -3105,6 +3106,26 @@ export default function VistaModelli({ C }){
                     {avviso}
                   </>
                 );
+                if(info && tipoPIEvt==="piano_incentivante" && !info.collegatoDateKey && info.scade){
+                  const [sy,sm,sd] = info.scade.split("-");
+                  const scadeFmt = `${sd}/${sm}/${sy}`;
+                  const gr = info.giorniRimasti;
+                  let testoScad, urgente = false;
+                  if(info.stato==="perso") testoScad = `❌ Riposo perso il ${scadeFmt}`;
+                  else if(gr===0){ testoScad = `⚠️ Riposo da usare entro oggi (${scadeFmt})`; urgente = true; }
+                  else if(gr!==null && gr<=GIORNI_PREAVVISO_SCADENZA_PI){ testoScad = `⚠️ Riposo da usare entro il ${scadeFmt} · scade tra ${gr} ${gr===1?"giorno":"giorni"}`; urgente = true; }
+                  else testoScad = `⏳ Riposo da usare entro il ${scadeFmt}${gr!==null?` · mancano ${gr} giorni`:""}`;
+                  return (
+                    <>
+                      <div style={urgente
+                        ? {color:cardTextColor,background:"rgba(0,0,0,0.25)",borderRadius:6,padding:"3px 6px",fontSize:13,marginTop:4,fontWeight:700}
+                        : {color:cardSubColor,fontSize:13,marginTop:3,fontWeight:700}}>
+                        {testoScad}
+                      </div>
+                      {avviso}
+                    </>
+                  );
+                }
                 if(!info || !info.collegatoDateKey) return avviso;
                 const [y,mm,d] = info.collegatoDateKey.split("-");
                 const dataFmt = `${d}/${mm}/${y}`;

@@ -2212,7 +2212,9 @@ export function useAppCore(session){
     // Un solo evento al giorno (vale TURNI, poi gli altri calendari in ordine) e poi la regola di sempre
     // (il 1° riposo con la 1ª domenica, ecc.). Vedi 43-collegamenti-pi.js.
     const ordineCal = new Map(store.calendars.map((c,i)=>[c.id,i]));
-    return abbinaConRegolaGiorno(eventiPI, eventiRcPi, { calPrincipaleId: calPrincipale ? calPrincipale.id : null, giorniConTurno, ordineCal });
+    const adesso = new Date();
+    const oggi = `${adesso.getFullYear()}-${String(adesso.getMonth()+1).padStart(2,"0")}-${String(adesso.getDate()).padStart(2,"0")}`;
+    return abbinaConRegolaGiorno(eventiPI, eventiRcPi, { calPrincipaleId: calPrincipale ? calPrincipale.id : null, giorniConTurno, ordineCal, oggi });
   }
   function calcolaEventiGiorno(key, calIds=null){
     const calList = calIds || selectedCalIds;

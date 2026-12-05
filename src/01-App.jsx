@@ -1,5 +1,6 @@
 import { EsitoImportSupabase } from "./22-backup-stato";
 import { AvvisoSupabase } from "./54-avviso-supabase";
+import { RiepilogoRiposiPI } from "./55-riepilogo-riposi-pi";
 import { useState, useRef, useMemo, useEffect, Fragment, Component } from "react";
 import { useAppCore } from "./06-Logica";
 import VistaCalendario from "./03-Calendario";
@@ -380,6 +381,7 @@ function AppInterno({ session }){
           </div>
         );
       })()}
+      {screen==="cal" && <RiepilogoRiposiPI calcola={C.computeStornoPI} store={store}/>}
       <div style={{flex:1,overflow:"hidden",display:"flex",flexDirection:"column",paddingBottom:NAV_HEIGHT_CSS}}>
         {screen==="cal"      && calView}
         {screen==="report"   && reportView}

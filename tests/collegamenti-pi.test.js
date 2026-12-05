@@ -102,3 +102,68 @@ test("al massimo un riposo al giorno anche fra calendari non principali", () => 
   assert.equal(s.contati[0].id, "y");
   assert.equal(s.esclusi.length, 1);
 });
+
+// ── Scadenza del riposo PI: 2 mesi dopo la domenica ─────────────────────────
+import { scadenzaRiposoPI, giorniAllaScadenza, riposiPIDaUsare } from "../src/43-collegamenti-pi.js";
+
+test("scadenza = data della domenica + 2 mesi (il giorno si accorcia a fine mese)", () => {
+  assert.equal(scadenzaRiposoPI("2026-12-06"), "2027-02-06");
+  assert.equal(scadenzaRiposoPI("2026-10-18"), "2026-12-18");
+  assert.equal(scadenzaRiposoPI("2026-12-27"), "2027-02-27");
+  assert.equal(scadenzaRiposoPI("2026-12-31"), "2027-02-28");
+  assert.equal(scadenzaRiposoPI("2027-12-31"), "2028-02-29");
+  assert.equal(scadenzaRiposoPI("non-una-data"), null);
+});
+
+test("giorni alla scadenza: 0 il giorno stesso, negativi dopo", () => {
+  assert.equal(giorniAllaScadenza("2027-02-06", "2027-02-06"), 0);
+  assert.equal(giorniAllaScadenza("2027-02-06", "2027-01-27"), 10);
+  assert.equal(giorniAllaScadenza("2027-02-06", "2027-02-07"), -1);
+});
+
+test("un riposo preso entro la scadenza scala la domenica (ultimo giorno incluso)", () => {
+  const r = abbinaPianoIncentivanteRiposi([pi("a", "2026-10-18")], [pi("r1", "2026-12-18")], { oggi: "2026-12-20" });
+  assert.equal(occ(r, "2026-10-18", "a").collegatoDateKey, "2026-12-18");
+  assert.equal(occ(r, "2026-10-18", "a").stato, "usato");
+});
+
+test("un riposo preso dopo la scadenza non scala quel credito: passa al successivo valido", () => {
+  const r = abbinaPianoIncentivanteRiposi(
+    [pi("a", "2026-10-04"), pi("b", "2026-11-29")],
+    [pi("r1", "2026-12-10")], // a scade il 04/12, b scade il 29/01
+    { oggi: "2026-12-11" },
+  );
+  assert.equal(occ(r, "2026-10-04", "a").collegatoDateKey, null);
+  assert.equal(occ(r, "2026-10-04", "a").stato, "perso");
+  assert.equal(occ(r, "2026-11-29", "b").collegatoDateKey, "2026-12-10");
+  assert.equal(occ(r, "2026-12-10", "r1").collegatoDateKey, "2026-11-29");
+});
+
+test("stato dei crediti non usati: da usare / perso, con giorni rimasti", () => {
+  const r = abbinaPianoIncentivanteRiposi(
+    [pi("a", "2026-09-27"), pi("b", "2026-12-06")], [], { oggi: "2026-12-05" },
+  );
+  const a = occ(r, "2026-09-27", "a"), b = occ(r, "2026-12-06", "b");
+  assert.equal(a.scade, "2026-11-27");
+  assert.equal(a.stato, "perso");
+  assert.equal(b.scade, "2027-02-06");
+  assert.equal(b.stato, "da_usare");
+  assert.equal(b.giorniRimasti, 63);
+});
+
+test("riepilogo: solo i riposi ancora da usare, dal piu' vicino alla scadenza", () => {
+  const ctx = { calPrincipaleId: "c1", giorniConTurno: new Set(), ordineCal: new Map([["c1", 0]]), oggi: "2026-12-05" };
+  const r = abbinaConRegolaGiorno(
+    [
+      { id: "b", dateKey: "2026-12-06", calId: "c1" },
+      { id: "a", dateKey: "2026-10-25", calId: "c1" },
+      { id: "x", dateKey: "2026-09-27", calId: "c1" }, // gia' perso
+    ],
+    [],
+    ctx,
+  );
+  const lista = riposiPIDaUsare(r.perOccorrenza);
+  assert.deepEqual(lista.map((x) => x.dateKey), ["2026-10-25", "2026-12-06"]);
+  assert.equal(lista[0].scade, "2026-12-25");
+  assert.equal(lista[0].giorniRimasti, 20);
+});
