@@ -14,6 +14,7 @@ import { CalBadge, SmartTimeInput, AutocompleteInput, ColorPickerModal,
   IndennitaConfig, PeriodoReportButton, OrePerTurnoView, StraordinariView, GuadagniView,
   ViabilitaView, TicketConfig, NAV_HEIGHT_CSS, ConfermaEliminazione, CercaModelli, NessunModello, NUM_REPORT } from "./05-Comuni";
 import { haDocumenti } from "./32-documenti";
+import { PulsanteRiposiPI } from "./55-riepilogo-riposi-pi";
 import { useDocumentiVersione } from "./33-documenti-ui";
 import { CronologiaReport } from "./41-cronologia-report-ui";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
@@ -62,7 +63,7 @@ export default function VistaCalendario({ C }){
   useDocumentiVersione();
   const [confermaEliminaReportId, setConfermaEliminaReportId] = useState(null);
   const {
-    today, store, setStore, loading, setLoading, year,
+    today, computeStornoPI, store, setStore, loading, setLoading, year,
     setYear, month, setMonth, calId, setCalId, editMode,
     setEditMode, selectedCalIds, setSelectedCalIds, reportCalIds, setReportCalIds, setReportCalIdsPersistito, selectedModelloIds,
     setSelectedModelloIds, screen, setScreen, dayKey, setDayKey, form,
@@ -355,6 +356,8 @@ export default function VistaCalendario({ C }){
             )}
           </>);
         })()}
+
+        <PulsanteRiposiPI calcola={computeStornoPI} store={store} dark={dark}/>
 
         <button onClick={()=>{
             setEditMode(em=>{

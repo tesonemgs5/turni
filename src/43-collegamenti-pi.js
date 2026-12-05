@@ -168,3 +168,13 @@ export function riposiPIDaUsare(perOccorrenza) {
   }
   return lista.sort((a, b) => (a.scade < b.scade ? -1 : a.scade > b.scade ? 1 : a.dateKey < b.dateKey ? -1 : 1));
 }
+
+// Riposi PI scaduti senza essere stati usati, dal piu' recente. Per il popup.
+export function riposiPIPersi(perOccorrenza) {
+  const lista = [];
+  for (const [chiave, info] of Object.entries(perOccorrenza || {})) {
+    if (!info || info.escluso || info.tipo !== "piano_incentivante" || info.stato !== "perso") continue;
+    lista.push({ dateKey: chiave.split("|")[0], scade: info.scade });
+  }
+  return lista.sort((a, b) => (a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : 0));
+}

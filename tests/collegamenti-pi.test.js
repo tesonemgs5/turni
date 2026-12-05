@@ -167,3 +167,12 @@ test("riepilogo: solo i riposi ancora da usare, dal piu' vicino alla scadenza", 
   assert.equal(lista[0].scade, "2026-12-25");
   assert.equal(lista[0].giorniRimasti, 20);
 });
+
+test("riepilogo: i riposi persi, dal piu' recente", async () => {
+  const { riposiPIPersi } = await import("../src/43-collegamenti-pi.js");
+  const ctx = { calPrincipaleId: "c1", giorniConTurno: new Set(), ordineCal: new Map([["c1", 0]]), oggi: "2026-12-05" };
+  const r = abbinaConRegolaGiorno([
+    { id: "x", dateKey: "2026-09-27", calId: "c1" }, { id: "y", dateKey: "2026-10-04", calId: "c1" }, { id: "b", dateKey: "2026-12-06", calId: "c1" },
+  ], [], ctx);
+  assert.deepEqual(riposiPIPersi(r.perOccorrenza).map((x) => x.dateKey), ["2026-10-04", "2026-09-27"]);
+});
