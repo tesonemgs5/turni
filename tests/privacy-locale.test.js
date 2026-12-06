@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { valutaPrivacy, bloccaRete } from "../src/59-privacy-locale.js";
+import { valutaPrivacy, attivaFirewall, richiestaConsentita, HOST_CONSENTITI } from "../src/59-privacy-locale.js";
 
 const leggi = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf-8");
 
@@ -46,18 +46,44 @@ test("verifica inconcludente (offline) con paletto uguale: mai avviso e mai sigi
   assert.deepEqual(valutaPrivacy({ locale: true, rete: "inconcludente", sigillo: null, impronta: I }), { stato: "inconcludente", motivo: null, salva: false });
 });
 
-// ── Blocco software della rete ──────────────────────────────────────────────
-test("bloccaRete: fetch verso internet rifiutato, data: e file dell'app (stessa origine) consentiti", async () => {
+// ── Firewall: elenco chiuso di indirizzi, solo lettura ──────────────────────
+test("consentiti: dati interni, file dell'app e SOLO le release di questo progetto in lettura", () => {
+  const prima = globalThis.location;
+  try {
+    globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
+    assert.equal(richiestaConsentita("data:text/plain;base64,aGk="), true);
+    assert.equal(richiestaConsentita("blob:https://localhost/1234"), true);
+    assert.equal(richiestaConsentita("./ocr/pp-ocrv5-mobile/m.onnx"), true);
+    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/releases/latest"), true);
+    assert.equal(richiestaConsentita("https://github.com/tesonemgs5/turni/releases/download/canale-aggiornamenti-locale/patches.json"), true);
+    assert.equal(richiestaConsentita("https://objects.githubusercontent.com/abc"), true);
+  } finally { if (prima === undefined) delete globalThis.location; else globalThis.location = prima; }
+});
+
+test("rifiutati: altri indirizzi, invii con corpo, POST, trucchi con indirizzi simili", () => {
+  const prima = globalThis.location;
+  try {
+    globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
+    assert.equal(richiestaConsentita("https://example.com/x"), false);
+    assert.equal(richiestaConsentita("//example.com/x"), false);
+    assert.equal(richiestaConsentita("https://api.github.com/repos/altro/repo/releases"), false);
+    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni-altro/x"), false);
+    assert.equal(richiestaConsentita("https://objects.githubusercontent.com.evil.com/x"), false);
+    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/issues", "POST"), false);
+    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/releases", "GET", true), false);
+  } finally { if (prima === undefined) delete globalThis.location; else globalThis.location = prima; }
+});
+
+test("attivaFirewall: fetch verso indirizzi non consentiti rifiutato, data: consentito", async () => {
   const salvato = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, location: globalThis.location };
   try {
     globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
-    bloccaRete();
+    attivaFirewall();
     await assert.rejects(() => fetch("https://example.com/x"), /Rete bloccata/);
     await assert.rejects(() => fetch("//example.com/x"), /Rete bloccata/);
+    await assert.rejects(() => fetch("https://api.github.com/repos/tesonemgs5/turni/releases", { method: "POST", body: "x" }), /Rete bloccata/);
     const r = await fetch("data:text/plain;base64,Y2lhbw==");
     assert.equal(await r.text(), "ciao");
-    // un file dell'app: non deve essere fermato dal blocco (qui in Node non c'e' il server, quindi fallisce per altro)
-    await assert.rejects(() => fetch("./ocr/pp-ocrv5-mobile/modello.onnx"), (e) => !/Rete bloccata/.test(String(e && e.message)));
     if (typeof salvato.WebSocket === "function") assert.throws(() => new globalThis.WebSocket("wss://example.com"), /Rete bloccata/);
   } finally {
     globalThis.fetch = salvato.fetch;
@@ -67,32 +93,38 @@ test("bloccaRete: fetch verso internet rifiutato, data: e file dell'app (stessa 
 });
 
 // ── PALETTO: se qualcuno lo toglie, questi test falliscono e resta scritto nello storico ──
-test("PALETTO: il workflow dell'APK locale toglie INTERNET e fallisce se l'APK lo ha", () => {
-  const w = leggi(".github/workflows/build-apk-locale.yml");
-  assert.match(w, /sed -i '\/android\.permission\.INTERNET\/d/);
-  assert.match(w, /AAPT" dump permissions/);
-  assert.match(w, /grep -qi 'android\.permission\.INTERNET'/);
-  assert.match(w, /exit 1/);
-  assert.match(w, /VITE_APP=locale/);
+test("PALETTO: l'elenco chiuso degli indirizzi e' esattamente questo (allargarlo richiede di cambiare questo test)", () => {
+  assert.deepEqual([...HOST_CONSENTITI], [
+    "https://api.github.com/repos/tesonemgs5/turni/",
+    "https://github.com/tesonemgs5/turni/releases/download/",
+    "https://objects.githubusercontent.com/",
+    "https://release-assets.githubusercontent.com/",
+  ]);
 });
 
-test("PALETTO: la build locale non contiene chiavi Supabase", () => {
+test("PALETTO: la build locale non contiene chiavi Supabase e viene costruita come app locale", () => {
   const w = leggi(".github/workflows/build-apk-locale.yml");
   assert.doesNotMatch(w, /SUPABASE_URL|SUPABASE_ANON_KEY/);
+  assert.match(w, /VITE_APP=locale/);
+  assert.match(w, /com\.turni\.locale/);
 });
 
-test("PALETTO: l'app locale spegne la rete come primissima cosa e controlla il sigillo", () => {
+test("PALETTO: l'app locale mette il firewall come primissima cosa e controlla il sigillo", () => {
   const main = leggi("src/09-main.jsx");
   const primoImport = main.split(/\r?\n/).find((r) => r.startsWith("import "));
   assert.match(primoImport, /59-privacy-locale/);
   assert.match(main, /GuardiaPrivacy/);
-  assert.match(leggi("src/59-privacy-locale.js"), /if \(APP_LOCALE\) bloccaRete\(\);/);
+  assert.match(leggi("src/59-privacy-locale.js"), /if \(APP_LOCALE\) attivaFirewall\(\);/);
 });
 
-test("PALETTO: nell'APK locale non si può installare niente da fuori e non c'è aggiornamento da rete", () => {
+test("AGGIORNAMENTI: l'app locale ha release e canale propri e non tocca quelli dell'app principale", () => {
   const w = leggi(".github/workflows/build-apk-locale.yml");
-  assert.match(w, /REQUEST_INSTALL_PACKAGES/);
-  assert.match(leggi("src/02-Modelli.jsx"), /inApk\(\)&&!APP_LOCALE/);
+  assert.match(w, /TAG="locale-\$\{VERSION\}#\$\{APK_BUILD_NUM\}"/);
+  assert.match(w, /--prerelease --latest=false/);
+  assert.match(w, /canale-aggiornamenti-locale/);
+  assert.match(leggi(".github/workflows/build-apk.yml"), /startswith\(\\"locale-\\"\) \| not/);
+  assert.match(leggi("src/36-aggiornamento-piano.js"), /canale-aggiornamenti-locale/);
+  assert.match(leggi("src/12-avviso-aggiornamento.jsx"), /PREFISSO_TAG_LOCALE/);
 });
 
 test("PALETTO: l'impronta del paletto viene calcolata alla build e usata dall'app", () => {

@@ -37,9 +37,12 @@ def semina():
             capture_output=True, text=True, check=True).stdout)
     except Exception:
         return voci
+    locale = os.environ.get("NOTE_FAMIGLIA") == "locale"  # release dell'app «Turni Locale»: tag «locale-…»
     for t in tags:
         tag = t.get("tagName", "")
-        if not tag or tag == "canale-aggiornamenti":
+        if not tag or tag in ("canale-aggiornamenti", "canale-aggiornamenti-locale"):
+            continue
+        if tag.startswith("locale-") != locale:
             continue
         try:
             body = json.loads(subprocess.run(

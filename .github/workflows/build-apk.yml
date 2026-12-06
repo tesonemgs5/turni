@@ -205,7 +205,7 @@ jobs:
             sleep 15
           done
           gh release list --limit 100 --json tagName,createdAt \
-            --jq "map(select(.tagName != \"${CANALE}\")) | sort_by(.createdAt) | reverse | .[2:] | .[].tagName" \
+            --jq "map(select(.tagName != \"${CANALE}\" and (.tagName | startswith(\"locale-\") | not) and .tagName != \"canale-aggiornamenti-locale\")) | sort_by(.createdAt) | reverse | .[2:] | .[].tagName" \
           | while read -r OLD; do gh release delete "$OLD" --yes --cleanup-tag; done
       - name: Verifica canale aggiornamenti app
         env:

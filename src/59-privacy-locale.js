@@ -1,21 +1,21 @@
 // ═══════════════════════════════════════════════════════════════
 // 59-privacy-locale.js — PALETTO PRIVACY dell'app «Turni Locale» (build senza Supabase).
 //
-// REGOLA: nella versione locale i dati restano SOLO sul telefono. Nessuno, nemmeno chi ha
-// sviluppato l'app, deve poterli intercettare. Tre protezioni:
-//  1. Sistema operativo: l'APK locale si costruisce SENZA il permesso INTERNET (vedi
-//     .github/workflows/build-apk-locale.yml, che fallisce se il permesso c'e'). Android stesso
-//     impedisce all'app di usare la rete.
-//  2. Blocco software: in questo file fetch, XMLHttpRequest, WebSocket, EventSource e sendBeacon
-//     vengono spenti (restano solo i dati interni data:/blob:).
-//  3. Sigillo: alla prima apertura protetta si memorizza sul telefono l'IMPRONTA di questo file
-//     (calcolata alla build, vedi vite.config.js). A ogni apertura l'app confronta l'impronta della
-//     versione installata con quella memorizzata: se questo paletto e' stato modificato, o se il
-//     blocco della rete non c'e' piu', mostra a chi la usa un avviso rosso a tutto schermo
-//     («lo sviluppatore torna nella disponibilita' dell'app e puo' controllare i dati»), con i
-//     pulsanti Accetta / Disinstalla, e lo annota nel suo diario locale.
+// REGOLA: i dati restano SOLO sul telefono. L'app puo' usare internet soltanto per controllare e
+// scaricare i propri aggiornamenti da GitHub (elenco chiuso HOST_CONSENTITI qui sotto, solo richieste
+// di lettura, senza dati). Nessun altro indirizzo e nessun invio: nessuno, nemmeno chi ha creato l'app,
+// deve poter intercettare i dati di chi la usa. Protezioni:
+//  1. Firewall software (questo file): fetch, XMLHttpRequest, WebSocket, EventSource e sendBeacon
+//     rifiutano tutto cio' che non e' interno (data:, blob:, file dell'app) o nell'elenco chiuso.
+//  2. Sigillo: alla prima apertura protetta si memorizza sul telefono l'IMPRONTA di questo file e del
+//     plugin Android degli aggiornamenti (calcolata alla build, vedi vite.config.js). A ogni apertura
+//     l'app confronta l'impronta della versione installata con quella memorizzata: se il paletto e'
+//     stato modificato (ad esempio aggiungendo un indirizzo) o il firewall non c'e' piu', mostra a chi
+//     usa l'app un avviso rosso a tutto schermo («lo sviluppatore torna nella disponibilita'
+//     dell'app e puo' controllare i dati»), con i pulsanti Accetta / Disinstalla, e lo annota nel
+//     suo diario locale.
 //     NB: qualunque modifica a QUESTO file cambia l'impronta e fa comparire l'avviso a tutti.
-// Togliere questo paletto richiede di modificare di proposito questo file, il workflow e
+// Togliere o allargare questo paletto richiede di modificare di proposito questo file e
 // tests/privacy-locale.test.js: resta scritto nello storico pubblico del repository.
 // ═══════════════════════════════════════════════════════════════
 
@@ -29,33 +29,53 @@ export const CHIAVE_ACCETTATA_PRIVACY = "turnipm_privacy_accettata";
 export const IMPRONTA_PALETTO = typeof __IMPRONTA_PALETTO__ !== "undefined" ? __IMPRONTA_PALETTO__ : "sviluppo";
 export const CHIAVE_AVVISI_PRIVACY = "turnipm_privacy_avvisi";
 
-// La funzione di rete vera, presa PRIMA di spegnerla: serve solo alla verifica del sistema operativo.
+// La funzione di rete vera, presa PRIMA di metterci il firewall: serve solo per le richieste consentite.
 const fetchOriginale = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 
-// Consentiti solo gli indirizzi INTERNI: data:, blob: e i file dell'app stessa (stessa origine, serviti
-// dall'APK: non passano dalla rete). Tutto il resto e' rete vera e viene rifiutato.
-const urlInterno = (u) => {
-  const testo = String((u && u.url) || u || "");
+// ELENCO CHIUSO: gli unici indirizzi esterni raggiungibili, solo in lettura (GET/HEAD), senza corpo.
+// Sono la pagina delle release di QUESTO progetto su GitHub, da cui l'app si aggiorna.
+export const HOST_CONSENTITI = [
+  "https://api.github.com/repos/tesonemgs5/turni/",
+  "https://github.com/tesonemgs5/turni/releases/download/",
+  "https://objects.githubusercontent.com/",
+  "https://release-assets.githubusercontent.com/",
+];
+
+// Consentiti: indirizzi INTERNI (data:, blob:, file dell'app stessa: stessa origine, non passano dalla rete)
+// e gli indirizzi dell'elenco chiuso, solo in lettura e senza corpo. Tutto il resto viene rifiutato.
+export function richiestaConsentita(url, metodo = "GET", conCorpo = false) {
+  const testo = String((url && url.url) || url || "");
   if (/^(data|blob):/i.test(testo)) return true;
   try {
     const loc = globalThis.location;
-    if (!loc || !loc.href) return false;
-    return new URL(testo, loc.href).origin === loc.origin;
-  } catch { return false; }
-};
+    if (loc && loc.href && new URL(testo, loc.href).origin === loc.origin) return true;
+  } catch { /* indirizzo non valido: si prosegue e verra' rifiutato */ }
+  const m = String(metodo || "GET").toUpperCase();
+  if (conCorpo || (m !== "GET" && m !== "HEAD")) return false;
+  return HOST_CONSENTITI.some((h) => testo.startsWith(h));
+}
 
-export function bloccaRete() {
+export function attivaFirewall() {
   const g = globalThis;
-  const errore = () => new TypeError("Rete bloccata: l'app locale non comunica con internet");
+  const errore = () => new TypeError("Rete bloccata: l'app locale non comunica con indirizzi non consentiti");
   if (typeof g.fetch === "function") {
     const orig = fetchOriginale;
-    g.fetch = (input, init) => (urlInterno(input) && orig ? orig(input, init) : Promise.reject(errore()));
+    g.fetch = (input, init) => {
+      const metodo = (init && init.method) || (input && input.method) || "GET";
+      const conCorpo = Boolean((init && init.body != null) || (input && typeof input === "object" && input.body));
+      return richiestaConsentita(input, metodo, conCorpo) && orig ? orig(input, init) : Promise.reject(errore());
+    };
   }
   if (typeof g.XMLHttpRequest === "function") {
     const open = g.XMLHttpRequest.prototype.open;
+    const send = g.XMLHttpRequest.prototype.send;
     g.XMLHttpRequest.prototype.open = function (metodo, url, ...resto) {
-      if (!urlInterno(url)) throw errore();
+      if (!richiestaConsentita(url, metodo, false)) throw errore();
       return open.call(this, metodo, url, ...resto);
+    };
+    g.XMLHttpRequest.prototype.send = function (corpo) {
+      if (corpo != null) throw errore();
+      return send.call(this);
     };
   }
   const spento = function () { throw errore(); };
@@ -66,26 +86,21 @@ export function bloccaRete() {
   }
 }
 
-// Spenge subito la rete, prima che altro codice parta (questo modulo e' il primo import dell'app).
-if (APP_LOCALE) bloccaRete();
+// Mette subito il firewall, prima che altro codice parta (questo modulo e' il primo import dell'app).
+if (APP_LOCALE) attivaFirewall();
 
-// Chiede una pagina vera con la funzione originale: se il sistema operativo blocca la rete fallisce subito.
-//  "bloccata"      = il sistema non lascia uscire l'app su internet (protezione completa)
-//  "aperta"        = la richiesta e' uscita: il sistema consente internet
-//  "inconcludente" = telefono offline o nessuna risposta in tempo: non si decide nulla
-export async function provaRete(timeoutMs = 4000) {
-  if (!fetchOriginale) return "inconcludente";
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return "inconcludente";
-  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-  let scaduto = false;
-  const t = setTimeout(() => { scaduto = true; if (ctrl) ctrl.abort(); }, timeoutMs);
+// Verifica che il firewall sia attivo: una richiesta verso un indirizzo NON consentito deve essere rifiutata
+// dal firewall stesso.
+//  "bloccata"      = il firewall rifiuta gli indirizzi non consentiti (protezione attiva)
+//  "aperta"        = la richiesta e' uscita: il firewall non c'e' piu'
+//  "inconcludente" = non si puo' stabilire (telefono offline, errore diverso)
+export async function provaRete() {
+  if (typeof globalThis.fetch !== "function") return "inconcludente";
   try {
-    await fetchOriginale("https://www.gstatic.com/generate_204", { mode: "no-cors", cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+    await globalThis.fetch("https://www.gstatic.com/generate_204", { mode: "no-cors", cache: "no-store" });
     return "aperta";
-  } catch {
-    return scaduto ? "inconcludente" : "bloccata";
-  } finally {
-    clearTimeout(t);
+  } catch (e) {
+    return /Rete bloccata/.test(String((e && e.message) || "")) ? "bloccata" : "inconcludente";
   }
 }
 

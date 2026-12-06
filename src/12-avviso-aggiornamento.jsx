@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import AGGIORNAMENTI_APP from "./aggiornamenti.json"
 import { registraAttivita } from "./04-Rotazione"
 import { DialogoDisponibile, DialogoDownload } from "./13-aggiornamento-dialoghi"
+import { APP_LOCALE } from "./59-privacy-locale.js"
+import { PREFISSO_TAG_LOCALE } from "./36-aggiornamento-piano.js"
 import { eseguiAggiornamentoApp, annullaAggiornamentoApp, leggiDettagliAggiornamento } from "./37-aggiornamento-flusso"
 import { leggiBodyRelease, formatoMb } from "./36-aggiornamento-piano"
 
@@ -103,17 +105,25 @@ export function controllaAggiornamenti({ forza = false, mostraSempre = false } =
     const ctrl = new AbortController()
     const stop = setTimeout(() => ctrl.abort(), 10000)
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest?_=${Date.now()}`, {
+      // App locale: le sue release hanno il tag «locale-…» e non sono mai «l'ultima» dell'app principale.
+      const urlRelease = APP_LOCALE
+        ? `https://api.github.com/repos/${REPO}/releases?per_page=30&_=${Date.now()}`
+        : `https://api.github.com/repos/${REPO}/releases/latest?_=${Date.now()}`
+      const r = await fetch(urlRelease, {
         headers: { Accept: "application/vnd.github+json" },
         cache: "no-store",
         signal: ctrl.signal,
       })
       if (!r.ok) throw new Error("http " + r.status)
-      const dati = await r.json()
+      let dati = await r.json()
+      if (APP_LOCALE) {
+        dati = (Array.isArray(dati) ? dati : []).find(x => !x.draft && String(x.tag_name || "").startsWith(PREFISSO_TAG_LOCALE))
+        if (!dati) throw new Error("nessuna release locale")
+      }
       ultimo = Date.now()
       daRiprovare = false
       // Il tag e' "6.310.0105#230" (versione#build); si accetta anche il vecchio "v6.310.0105".
-      const tag = String(dati.tag_name || "").replace(/^v/, "")
+      const tag = String(dati.tag_name || "").replace(PREFISSO_TAG_LOCALE, "").replace(/^v/, "")
       const versione = tag.split("#")[0]
       const numBuild = (String(dati.name || "").match(/#(\d+)/) || tag.match(/#(\d+)/) || [])[1]
       const versioneMostrata = numBuild ? `${versione}#${numBuild}` : versione
@@ -237,7 +247,7 @@ function versioneDaData(iso) {
 async function leggiStatoBuild() {
   // Build e test (CI) hanno tempi diversi: si legge l'ULTIMO run di ciascun workflow, con il suo stato reale.
   const [rb, rc] = await Promise.all([
-    fetch(`${API}/workflows/build-apk.yml/runs?branch=master&per_page=8&_=${Date.now()}`, { cache: "no-store" }),
+    fetch(`${API}/workflows/${APP_LOCALE ? "build-apk-locale.yml" : "build-apk.yml"}/runs?branch=master&per_page=8&_=${Date.now()}`, { cache: "no-store" }),
     fetch(`${API}/workflows/ci.yml/runs?branch=master&per_page=1&_=${Date.now()}`, { cache: "no-store" }),
   ])
   const runsBuild = (await rb.json()).workflow_runs || []

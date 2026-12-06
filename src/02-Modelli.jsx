@@ -2782,7 +2782,7 @@ export default function VistaModelli({ C }){
 
       <StatoPrivacy T={T}/>
 
-      {inApk()&&!APP_LOCALE&&(
+      {inApk()&&(
         <SecCollapsible label="AGGIORNAMENTI APP" T={T}>
           <ImpostazioniAggiornamenti T={T}/>
         </SecCollapsible>

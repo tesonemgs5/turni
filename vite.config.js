@@ -190,8 +190,8 @@ export default defineConfig({
   // ERR_FILE_NOT_FOUND.
   base: './',
   define: {
-    // Impronta del paletto privacy (src/59-privacy-locale.js): l'app locale la memorizza alla prima apertura e avvisa se cambia.
-    __IMPRONTA_PALETTO__: JSON.stringify(createHash('sha256').update(readFileSync('src/59-privacy-locale.js','utf8').replace(/\r\n/g,'\n')).digest('hex').slice(0,16)),
+    // Impronta del paletto privacy (src/59-privacy-locale.js + plugin nativo degli aggiornamenti): l'app locale la memorizza alla prima apertura e avvisa se cambia.
+    __IMPRONTA_PALETTO__: JSON.stringify(createHash('sha256').update(['src/59-privacy-locale.js','android/app/src/main/java/com/turni/app/TurniUpdatePlugin.java'].map((f)=>readFileSync(f,'utf8').replace(/\r\n/g,'\n')).join('\n---\n')).digest('hex').slice(0,16)),
     __APP_VERSION__: JSON.stringify(calcolaVersioneBuild()),
     // Numero di build: conteggio dei commit, uguale su web, APK e popup di aggiornamento.
     __BUILD_NUM__: JSON.stringify(calcolaNumeroBuild()),

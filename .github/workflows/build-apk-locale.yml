@@ -1,8 +1,8 @@
 name: Build APK Locale
 
-# App «Turni Locale»: stesso codice dell'app con Supabase, ma SENZA Supabase e SENZA permesso internet.
-# Parte a ogni push, cosi' ogni modifica dell'app arriva anche qui. L'APK resta un artefatto privato
-# (non viene pubblicato): lo scarichi e lo dai tu (resta scaricabile 90 giorni; dopo si rilancia il workflow). Non si aggiorna da solo (non ha rete).
+# App «Turni Locale»: stesso codice dell'app con Supabase, ma SENZA Supabase. Parte a ogni push, cosi' ogni
+# modifica dell'app arriva anche qui, e pubblica una release «locale-…» (pre-release: non e' mai «l'ultima»
+# dell'app principale) con il suo canale di patch: l'app locale si aggiorna da sola come quella principale.
 on:
   push:
     branches: [master]
@@ -23,6 +23,8 @@ jobs:
       contents: read
     env:
       APK_BUILD_NUM: ${{ github.run_number }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -56,13 +58,12 @@ jobs:
 
       - run: npm ci
 
-      # Identita' diversa (si installa accanto all'app con Supabase) e SENZA permesso internet.
+      # Identita' diversa: si installa accanto all'app con Supabase.
       - name: Trasforma il progetto Android in «Turni Locale»
         run: |
           sed -i "s/appId: 'com.turni.app'/appId: 'com.turni.locale'/" capacitor.config.ts
           sed -i 's/applicationId "com.turni.app"/applicationId "com.turni.locale"/' android/app/build.gradle
           sed -i 's#<string name="app_name">turni</string>#<string name="app_name">Turni Locale</string>#; s#<string name="title_activity_main">turni</string>#<string name="title_activity_main">Turni Locale</string>#; s#com.turni.app#com.turni.locale#g' android/app/src/main/res/values/strings.xml
-          sed -i '/android.permission.INTERNET/d; /REQUEST_INSTALL_PACKAGES/d' android/app/src/main/AndroidManifest.xml
           # Pulsante «Disinstalla» dell'avviso privacy: plugin nativo + permesso di disinstallazione (NON di rete)
           sed -i '/<application/i\    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />' android/app/src/main/AndroidManifest.xml
           cp tool/locale/DisinstallaPlugin.java android/app/src/main/java/com/turni/app/DisinstallaPlugin.java
@@ -77,27 +78,164 @@ jobs:
           chmod +x android/gradlew
           python3 aggiorna_versione_e_build.py --auto
 
-      # PALETTO PRIVACY: l'APK non deve avere il permesso internet. Se c'e', la build FALLISCE.
-      - name: Verifica che l'APK locale non abbia il permesso INTERNET
+      - name: Versione e APK
+        id: version
         run: |
           APK=$(find release-builds -type f -name '*.apk' | sort | tail -1)
           test -n "$APK"
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          "$AAPT" dump permissions "$APK" | tee permessi.txt
-          if grep -qi 'android.permission.INTERNET' permessi.txt; then
-            echo "::error::L'APK locale ha il permesso INTERNET: la regola privacy e' violata"
-            exit 1
-          fi
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.turni.locale'"
-          cp "$APK" turni-locale.apk
-          sha256sum turni-locale.apk | tee turni-locale.apk.sha256
+          "$AAPT" dump permissions "$APK" | tee permessi.txt
+          cp "$APK" turni.apk
+          sha256sum turni.apk | tee turni.apk.sha256
+          VERSION=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: turni-locale-apk-${{ github.run_id }}
           path: |
-            turni-locale.apk
-            turni-locale.apk.sha256
+            turni.apk
+            turni.apk.sha256
             permessi.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
+
+  publish-locale:
+    needs: apk-locale
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APK_BUILD_NUM: ${{ github.run_number }}
+      VERSION: ${{ needs.apk-locale.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Serve solo src/aggiornamenti.json (novità mostrate nel pop-up dell'app)
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: |
+            src/aggiornamenti.json
+            tool/apk_patch.py
+            tool/note_build.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: turni-locale-apk-${{ github.run_id }}
+          path: release-artifacts
+      - name: Pubblica su Releases (tiene le ultime 2)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          NOTE_FAMIGLIA: locale
+        run: |
+          TAG="locale-${VERSION}#${APK_BUILD_NUM}"
+          CANALE="canale-aggiornamenti-locale"
+          mkdir -p patch-release
+          # Canale fisso con l'APK base e le patch: l'app scarica da qui solo la differenza.
+          # E' una pre-release: non diventa mai "l'ultima versione" e non rientra nelle
+          # ultime 2 release da tenere (la pulizia piu' sotto lo salta).
+          gh release view "$CANALE" >/dev/null 2>&1 || gh release create "$CANALE" \
+            --title "Canale aggiornamenti Turni Locale (patch)" \
+            --notes "File usati da Turni Locale per aggiornarsi scaricando poco: APK base e patch. Non e' una versione da installare a mano." \
+            --prerelease --latest=false
+          FORCE_FULL=false
+          case "$HEAD_MSG" in *"[completo]"*) FORCE_FULL=true ;; esac
+          if ! python3 tool/apk_patch.py plan \
+              --repo "${GH_REPO}" --tag "$CANALE" \
+              --new release-artifacts/turni.apk --build "${APK_BUILD_NUM}" \
+              --out patch-release --slim true --force-full "$FORCE_FULL"; then
+            rm -f patch-release/patches.json patch-release/patch-*.dpat
+            echo '{"full": true, "patch": null, "delete": [], "reason": "calcolo delle patch non riuscito"}' > patch-release/decision.json
+          fi
+          IS_FULL=$(jq -r .full patch-release/decision.json)
+          if [ -f patch-release/patches.json ]; then
+            # Prima la base (se nuova), poi l'elenco: l'elenco non punta mai a una base assente.
+            if [ "$IS_FULL" = "true" ]; then
+              gh release upload "$CANALE" release-artifacts/turni.apk --clobber
+            fi
+            UPLOAD=(patch-release/patches.json)
+            for F in patch-release/patch-*.dpat; do
+              if [ -f "$F" ]; then UPLOAD+=("$F"); fi
+            done
+            gh release upload "$CANALE" "${UPLOAD[@]}" --clobber
+            for NOME in $(jq -r '.delete[]' patch-release/decision.json); do
+              gh release delete-asset "$CANALE" "$NOME" --yes || true
+            done
+          fi
+          # Descrizione del tipo di aggiornamento, come in DartPDF.
+          APK_BYTES=$(stat -c%s release-artifacts/turni.apk)
+          if [ "$IS_FULL" = "true" ]; then
+            KIND=full
+            MOTIVO=$(jq -r '.reason // "serve l'"'"'APK intero"' patch-release/decision.json | sed \
+              -e "s/nessuna base precedente/non c'e' una versione precedente da cui partire/" \
+              -e "s/patch troppo grande/la patch sarebbe troppo grande/" \
+              -e "s/richiesto con \[completo\]/e' stato richiesto l'APK completo/" \
+              -e "s/catena di patch troppo lunga/la catena di patch e' troppo lunga/")
+            KIND_LINE="Aggiornamento: completo, circa $(( (APK_BYTES + 1048575) / 1048576 )) MB, perche' ${MOTIVO}"
+          else
+            KIND=patch
+            PATCH_FILE=$(jq -r .patch patch-release/decision.json)
+            PATCH_BYTES=$(stat -c%s "patch-release/$PATCH_FILE")
+            KIND_LINE="Aggiornamento: patch, circa $(( (PATCH_BYTES + 1048575) / 1048576 )) MB"
+          fi
+          # Novita' mostrate nel pop-up dell'app: voci di src/aggiornamenti.json piu'
+          # nuove di quelle gia' presenti nell'ultima release (marcatore agg:N).
+          PREV_TAG=$(gh release list --limit 30 --json tagName,createdAt --jq 'map(select(.tagName | startswith("locale-"))) | sort_by(.createdAt) | reverse | .[0].tagName // empty' 2>/dev/null || true)
+          PREV_BODY=""
+          if [ -n "$PREV_TAG" ]; then PREV_BODY=$(gh release view "$PREV_TAG" --json body --jq .body 2>/dev/null || true); fi
+          PREV_N=$(printf '%s' "$PREV_BODY" | sed -n 's/.*<!-- agg:\([0-9][0-9]*\) -->.*/\1/p' | head -1)
+          PREV_N=${PREV_N:-0}
+          MAX_N=$(jq 'map(.n) | max // 0' src/aggiornamenti.json)
+          NOTE=$(jq -r --argjson p "$PREV_N" '
+            (if $p == 0 then .[:3] else [ .[] | select(.n > $p) ] end)
+            | (if length == 0 then .[:0] else . end)
+            | .[] | "• \(.titolo)\n" + ((.righe // []) | map("   – " + .) | join("\n")) + "\n"
+          ' src/aggiornamenti.json)
+          if [ -z "$(printf '%s' "$NOTE" | tr -d '[:space:]')" ]; then
+            SUBJECT=$(printf '%s' "$HEAD_MSG" | head -n 1 | sed -E 's/^[0-9]+[[:space:]]+//')
+            NOTE="• ${SUBJECT:-Miglioramenti e correzioni}"
+          fi
+          # Novita' di ogni build nel canale (note.json): l'app mostra anche quelle delle build saltate.
+          printf '%s' "$NOTE" > note-testo.txt
+          SEMINA=""
+          gh release download "$CANALE" --pattern note.json --output note.json --clobber 2>/dev/null || { rm -f note.json; SEMINA="--semina"; }
+          if python3 tool/note_build.py --file note.json --build "${APK_BUILD_NUM}" --note-file note-testo.txt $SEMINA; then
+            gh release upload "$CANALE" note.json --clobber || echo "::warning::note.json non caricato"
+          else
+            echo "::warning::note.json non aggiornato"
+          fi
+          BODY=$(printf '%s\n\n%s\n<!-- update-kind:%s -->\n<!-- agg:%s -->\n<!-- app-build:%s -->\n<!-- commit:%s -->' \
+            "$NOTE" "$KIND_LINE" "$KIND" "$MAX_N" "$APK_BUILD_NUM" "${GITHUB_SHA::7}")
+          # Fino a 3 tentativi: un errore momentaneo di GitHub non deve far fallire la build.
+          for TENTATIVO in 1 2 3; do
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            if gh release create "$TAG" release-artifacts/turni.apk \
+              --target "$GITHUB_SHA" \
+              --title "Turni Locale $VERSION#$APK_BUILD_NUM" \
+              --notes "$BODY" \
+              --prerelease --latest=false; then
+              break
+            fi
+            if [ "$TENTATIVO" = 3 ]; then
+              echo "Pubblicazione release fallita dopo 3 tentativi"
+              exit 1
+            fi
+            echo "Pubblicazione fallita (tentativo $TENTATIVO/3), riprovo tra 15 secondi"
+            sleep 15
+          done
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq "map(select(.tagName | startswith(\"locale-\"))) | sort_by(.createdAt) | reverse | .[2:] | .[].tagName" \
+          | while read -r OLD; do gh release delete "$OLD" --yes --cleanup-tag; done
+      - name: Verifica canale aggiornamenti app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="locale-${VERSION}#${APK_BUILD_NUM}"
+          gh release view "$TAG" --json assets \
+            --jq '[.assets[].name] | index("turni.apk") != null' | grep -qx true
+          # Il canale delle patch deve essere alla build appena pubblicata (avviso, non blocca).
+          CUR=$(gh release download canale-aggiornamenti-locale --pattern patches.json --output - 2>/dev/null | jq -r '.current.build' 2>/dev/null || true)
+          if [ "$CUR" != "$APK_BUILD_NUM" ]; then
+            echo "::warning::Canale patch alla build '${CUR:-?}' invece di ${APK_BUILD_NUM}: l'app scarichera' l'APK completo"
+          fi

@@ -2,7 +2,11 @@
 // (app/lib/patch_manifest.dart): sceglie la strada che scarica meno.
 // Modulo puro: niente browser, niente plugin (si prova con node --test).
 
-export const CANALE = "canale-aggiornamenti"
+import { APP_LOCALE } from "./59-privacy-locale.js"
+
+// L'app «Turni Locale» ha release e canale patch propri, nello stesso repository (tag che iniziano per «locale-»).
+export const PREFISSO_TAG_LOCALE = "locale-"
+export const CANALE = APP_LOCALE ? "canale-aggiornamenti-locale" : "canale-aggiornamenti"
 
 export function baseUrlCanale(repo) {
   return `https://github.com/${repo}/releases/download/${CANALE}/`

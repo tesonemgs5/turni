@@ -1,4 +1,4 @@
-import { APP_LOCALE } from './59-privacy-locale.js' // PRIMO import: nell'app locale spegne la rete prima di ogni altro codice
+import './59-privacy-locale.js' // PRIMO import: nell'app locale attiva il firewall prima di ogni altro codice
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './01-App.jsx'
@@ -89,7 +89,7 @@ function modalitaLocaleAttiva() {
 function Root() {
   const [locale, setLocale] = useState(modalitaLocaleAttiva);
   const sessioneFinta = useMemo(() => sessioneSoloLocale(), []);
-  if (locale) return <GuardiaPrivacy>{!APP_LOCALE && <AvvisoAggiornamento />}<App session={sessioneFinta} /></GuardiaPrivacy>;
+  if (locale) return <GuardiaPrivacy><AvvisoAggiornamento /><App session={sessioneFinta} /></GuardiaPrivacy>;
   return <RootCollegato onContinuaLocale={() => {
     try { localStorage.setItem(CHIAVE_MODALITA_LOCALE, '1'); } catch { /* ignora */ }
     setLocale(true);
