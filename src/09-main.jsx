@@ -1,3 +1,4 @@
+import { APP_LOCALE } from './59-privacy-locale.js' // PRIMO import: nell'app locale spegne la rete prima di ogni altro codice
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './01-App.jsx'
@@ -6,6 +7,7 @@ import { supabase } from './11-supabase.js'
 import { useState, useEffect, useMemo } from 'react'
 import { registerSW } from 'virtual:pwa-register'
 import AvvisoAggiornamento from './12-avviso-aggiornamento.jsx'
+import { GuardiaPrivacy } from './60-privacy-ui.jsx'
 import { attivaMaiuscoloGlobale } from './24-maiuscolo.js'
 import { SUPABASE_CONFIGURATO, CHIAVE_MODALITA_LOCALE, CHIAVE_ULTIMO_UTENTE } from './42-regola-supabase.js'
 import { chiaveArchivioLocale, chiediArchivioPermanente } from './48-archivio-locale.js'
@@ -87,7 +89,7 @@ function modalitaLocaleAttiva() {
 function Root() {
   const [locale, setLocale] = useState(modalitaLocaleAttiva);
   const sessioneFinta = useMemo(() => sessioneSoloLocale(), []);
-  if (locale) return <><AvvisoAggiornamento /><App session={sessioneFinta} /></>;
+  if (locale) return <GuardiaPrivacy>{!APP_LOCALE && <AvvisoAggiornamento />}<App session={sessioneFinta} /></GuardiaPrivacy>;
   return <RootCollegato onContinuaLocale={() => {
     try { localStorage.setItem(CHIAVE_MODALITA_LOCALE, '1'); } catch { /* ignora */ }
     setLocale(true);
@@ -174,7 +176,7 @@ function RootCollegato({ onContinuaLocale }) {
       </div>
     );
   }
-  return session ? <><AvvisoAggiornamento /><App session={session} /></> : <Auth onContinuaLocale={onContinuaLocale} />
+  return session ? <GuardiaPrivacy><AvvisoAggiornamento /><App session={session} /></GuardiaPrivacy> : <Auth onContinuaLocale={onContinuaLocale} />
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(

@@ -22,6 +22,8 @@ import { ModelloCard, ModelForm, RotazioneCard, RotazioneForm, ModelloSelector,
 import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
 import { ImpostazioniAggiornamenti, inApk } from "./12-avviso-aggiornamento";
 import SezioneStatistiche from "./statistiche";
+import { StatoPrivacy } from "./60-privacy-ui";
+import { APP_LOCALE } from "./59-privacy-locale";
 import AGGIORNAMENTI_APP from "./aggiornamenti.json";
 import { QuartineSection } from "./16-QuartineSection";
 import { SezioneDocumenti, DocumentiScheda, useDocumentiVersione } from "./33-documenti-ui";
@@ -2778,15 +2780,17 @@ export default function VistaModelli({ C }){
         </SecCollapsible>
       )}
 
-      {inApk()&&(
+      <StatoPrivacy T={T}/>
+
+      {inApk()&&!APP_LOCALE&&(
         <SecCollapsible label="AGGIORNAMENTI APP" T={T}>
           <ImpostazioniAggiornamenti T={T}/>
         </SecCollapsible>
       )}
 
-      <div style={{marginBottom:14}}>
+      {!APP_LOCALE&&<div style={{marginBottom:14}}>
         <SezioneStatistiche progetto="turni" theme={{bg:T.bg,bg2:T.surface,border:T.border,text:T.text,text2:T.sub,accent:"#38bdf8",green:"#22c55e"}}/>
-      </div>
+      </div>}
     </div>
   );
 
