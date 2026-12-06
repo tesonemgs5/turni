@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { valutaPrivacy, attivaFirewall, richiestaConsentita, HOST_CONSENTITI } from "../src/59-privacy-locale.js";
+import { valutaPrivacy, attivaFirewall, classificaRichiesta, decisioneSalvata, provaRete, impostaChiediAUtente, HOST_LETTURA_NOTI } from "../src/59-privacy-locale.js";
 
 const leggi = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf-8");
 
@@ -46,55 +46,79 @@ test("verifica inconcludente (offline) con paletto uguale: mai avviso e mai sigi
   assert.deepEqual(valutaPrivacy({ locale: true, rete: "inconcludente", sigillo: null, impronta: I }), { stato: "inconcludente", motivo: null, salva: false });
 });
 
-// ── Firewall: elenco chiuso di indirizzi, solo lettura ──────────────────────
-test("consentiti: dati interni, file dell'app e SOLO le release di questo progetto in lettura", () => {
+// ── Controllo delle connessioni: internet libero, ma l'utente decide sugli indirizzi nuovi ──
+function conLocation(fn) {
   const prima = globalThis.location;
-  try {
-    globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
-    assert.equal(richiestaConsentita("data:text/plain;base64,aGk="), true);
-    assert.equal(richiestaConsentita("blob:https://localhost/1234"), true);
-    assert.equal(richiestaConsentita("./ocr/pp-ocrv5-mobile/m.onnx"), true);
-    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/releases/latest"), true);
-    assert.equal(richiestaConsentita("https://github.com/tesonemgs5/turni/releases/download/canale-aggiornamenti-locale/patches.json"), true);
-    assert.equal(richiestaConsentita("https://objects.githubusercontent.com/abc"), true);
-  } finally { if (prima === undefined) delete globalThis.location; else globalThis.location = prima; }
+  globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
+  try { return fn(); } finally { if (prima === undefined) delete globalThis.location; else globalThis.location = prima; }
+}
+
+test("passano in silenzio: dati interni, file dell'app e lettura delle release di questo progetto", () => conLocation(() => {
+  assert.equal(classificaRichiesta("data:text/plain;base64,aGk="), "interna");
+  assert.equal(classificaRichiesta("blob:https://localhost/1234"), "interna");
+  assert.equal(classificaRichiesta("./ocr/pp-ocrv5-mobile/m.onnx"), "interna");
+  assert.equal(classificaRichiesta("https://api.github.com/repos/tesonemgs5/turni/releases/latest"), "nota");
+  assert.equal(classificaRichiesta("https://github.com/tesonemgs5/turni/releases/download/canale-aggiornamenti-locale/patches.json"), "nota");
+  assert.equal(classificaRichiesta("https://objects.githubusercontent.com/abc"), "nota");
+}));
+
+test("servono il permesso dell'utente: altri indirizzi, invii di dati, POST, indirizzi che somigliano", () => conLocation(() => {
+  for (const u of ["https://example.com/x", "//example.com/x", "https://api.github.com/repos/altro/repo/releases",
+    "https://api.github.com/repos/tesonemgs5/turni-altro/x", "https://objects.githubusercontent.com.evil.com/x"]) {
+    assert.equal(classificaRichiesta(u), "da_chiedere", u);
+  }
+  assert.equal(classificaRichiesta("https://api.github.com/repos/tesonemgs5/turni/issues", "POST"), "da_chiedere");
+  assert.equal(classificaRichiesta("https://api.github.com/repos/tesonemgs5/turni/releases", "GET", true), "da_chiedere");
+}));
+
+test("scelte salvate dall'utente per indirizzo", () => {
+  assert.equal(decisioneSalvata({ "script.google.com": "sempre" }, "script.google.com"), "sempre");
+  assert.equal(decisioneSalvata({ "x.com": "mai" }, "x.com"), "mai");
+  assert.equal(decisioneSalvata({}, "nuovo.com"), null);
 });
 
-test("rifiutati: altri indirizzi, invii con corpo, POST, trucchi con indirizzi simili", () => {
-  const prima = globalThis.location;
-  try {
-    globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
-    assert.equal(richiestaConsentita("https://example.com/x"), false);
-    assert.equal(richiestaConsentita("//example.com/x"), false);
-    assert.equal(richiestaConsentita("https://api.github.com/repos/altro/repo/releases"), false);
-    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni-altro/x"), false);
-    assert.equal(richiestaConsentita("https://objects.githubusercontent.com.evil.com/x"), false);
-    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/issues", "POST"), false);
-    assert.equal(richiestaConsentita("https://api.github.com/repos/tesonemgs5/turni/releases", "GET", true), false);
-  } finally { if (prima === undefined) delete globalThis.location; else globalThis.location = prima; }
-});
-
-test("attivaFirewall: fetch verso indirizzi non consentiti rifiutato, data: consentito", async () => {
-  const salvato = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, location: globalThis.location };
+test("attivaFirewall: indirizzo nuovo = chiede all'utente; nega -> la richiesta non parte; consente -> parte", async () => {
+  const salvato = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, location: globalThis.location, ls: globalThis.localStorage };
+  const memoria = new Map();
+  globalThis.localStorage = { getItem: (k) => (memoria.has(k) ? memoria.get(k) : null), setItem: (k, v) => memoria.set(k, String(v)), removeItem: (k) => memoria.delete(k) };
   try {
     globalThis.location = { href: "https://localhost/index.html", origin: "https://localhost" };
     attivaFirewall();
-    await assert.rejects(() => fetch("https://example.com/x"), /Rete bloccata/);
-    await assert.rejects(() => fetch("//example.com/x"), /Rete bloccata/);
-    await assert.rejects(() => fetch("https://api.github.com/repos/tesonemgs5/turni/releases", { method: "POST", body: "x" }), /Rete bloccata/);
+    assert.equal(await provaRete(), "bloccata");                       // controllo presente
+    const domande = [];
+    impostaChiediAUtente(async (info) => { domande.push(info); return "nega"; });
+    await assert.rejects(() => fetch("https://example.com/x", { method: "POST", body: "dati" }), /Rete bloccata/);
+    assert.equal(domande.length, 1);
+    assert.equal(domande[0].host, "example.com");
+    assert.equal(domande[0].invia, true);
+    // dati interni: nessuna domanda
     const r = await fetch("data:text/plain;base64,Y2lhbw==");
     assert.equal(await r.text(), "ciao");
-    if (typeof salvato.WebSocket === "function") assert.throws(() => new globalThis.WebSocket("wss://example.com"), /Rete bloccata/);
+    assert.equal(domande.length, 1);
+    // «Nega sempre»: la volta dopo non chiede piu'
+    impostaChiediAUtente(async (info) => { domande.push(info); return "mai"; });
+    await assert.rejects(() => fetch("https://spia.example/x"), /Rete bloccata/);
+    await assert.rejects(() => fetch("https://spia.example/y"), /Rete bloccata/);
+    assert.equal(domande.length, 2);
+    assert.match(memoria.get("turnipm_registro_rete"), /spia\.example/);
   } finally {
+    impostaChiediAUtente(null);
     globalThis.fetch = salvato.fetch;
     if (salvato.WebSocket) globalThis.WebSocket = salvato.WebSocket;
     if (salvato.location === undefined) delete globalThis.location; else globalThis.location = salvato.location;
+    if (salvato.ls === undefined) delete globalThis.localStorage; else globalThis.localStorage = salvato.ls;
   }
 });
 
+test("senza il controllo (fetch normale) la verifica dice che non c'e'", async () => {
+  const f = globalThis.fetch;
+  try { globalThis.fetch = async () => ({}); assert.equal(await provaRete(), "aperta"); }
+  finally { globalThis.fetch = f; }
+});
+
 // ── PALETTO: se qualcuno lo toglie, questi test falliscono e resta scritto nello storico ──
-test("PALETTO: l'elenco chiuso degli indirizzi e' esattamente questo (allargarlo richiede di cambiare questo test)", () => {
-  assert.deepEqual([...HOST_CONSENTITI], [
+test("PALETTO: le sole connessioni in silenzio sono la lettura delle release del progetto (allargarle richiede di cambiare questo test)", () => {
+  assert.deepEqual([...HOST_LETTURA_NOTI], [
     "https://api.github.com/repos/tesonemgs5/turni/",
     "https://github.com/tesonemgs5/turni/releases/download/",
     "https://objects.githubusercontent.com/",
@@ -130,6 +154,8 @@ test("AGGIORNAMENTI: l'app locale ha release e canale propri e non tocca quelli 
 test("PALETTO: l'impronta del paletto viene calcolata alla build e usata dall'app", () => {
   assert.match(leggi("vite.config.js"), /__IMPRONTA_PALETTO__/);
   assert.match(leggi("src/59-privacy-locale.js"), /IMPRONTA_PALETTO/);
+  const v = leggi("vite.config.js");
+  for (const parte of ["59-privacy-locale.js", "60-privacy-ui.jsx", "android/app/src/main/java", "AndroidManifest.xml", "build.gradle", "dependencies"]) assert.ok(v.includes(parte), "impronta senza: " + parte);
   assert.match(leggi("src/60-privacy-ui.jsx"), /Lo sviluppatore torna nella disponibilità dell'applicazione/);
 });
 

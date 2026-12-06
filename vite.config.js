@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { existsSync, watch } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
@@ -182,6 +182,29 @@ function riavviaSuNuovoCommit() {
   };
 }
 
+// Impronta del PALETTO PRIVACY dell'app «Turni Locale»: tutto cio' che puo' toccare i dati dell'utente.
+// L'app la memorizza alla prima apertura e, se cambia (nuovo codice nativo, nuovo permesso, nuova libreria,
+// controllo delle connessioni modificato), avvisa l'utente con un popup rosso. Le versioni (versionCode/Name)
+// cambiano a ogni build e non contano.
+function improntaPaletto() {
+  const norm = (t) => t.replace(/\r\n/g, '\n');
+  const leggi = (f) => (existsSync(f) ? norm(readFileSync(f, 'utf8')) : '');
+  const java = (dir) => readdirSync(dir).sort().flatMap((n) => {
+    const p = dir + '/' + n;
+    return statSync(p).isDirectory() ? java(p) : (n.endsWith('.java') ? [p] : []);
+  });
+  const parti = [
+    leggi('src/59-privacy-locale.js'),
+    leggi('src/60-privacy-ui.jsx'),
+    ...java('android/app/src/main/java').map((f) => f + '\n' + leggi(f)),
+    leggi('android/app/src/main/AndroidManifest.xml'),
+    leggi('android/app/build.gradle').split('\n').filter((r) => !/versionCode|versionName/.test(r)).join('\n'),
+    leggi('android/app/capacitor.build.gradle'),
+    Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies || {}).sort().join(','),
+  ];
+  return createHash('sha256').update(parti.join('\n---\n')).digest('hex').slice(0, 16);
+}
+
 export default defineConfig({
   // Path relativi negli asset generati (dist/index.html usa "./assets/..."
   // invece di "/assets/..."), indispensabile perché l'app Electron carica
@@ -190,8 +213,8 @@ export default defineConfig({
   // ERR_FILE_NOT_FOUND.
   base: './',
   define: {
-    // Impronta del paletto privacy (src/59-privacy-locale.js + plugin nativo degli aggiornamenti): l'app locale la memorizza alla prima apertura e avvisa se cambia.
-    __IMPRONTA_PALETTO__: JSON.stringify(createHash('sha256').update(['src/59-privacy-locale.js','android/app/src/main/java/com/turni/app/TurniUpdatePlugin.java'].map((f)=>readFileSync(f,'utf8').replace(/\r\n/g,'\n')).join('\n---\n')).digest('hex').slice(0,16)),
+    // Impronta del paletto privacy (vedi improntaPaletto): l'app locale la memorizza alla prima apertura e avvisa se cambia.
+    __IMPRONTA_PALETTO__: JSON.stringify(improntaPaletto()),
     __APP_VERSION__: JSON.stringify(calcolaVersioneBuild()),
     // Numero di build: conteggio dei commit, uguale su web, APK e popup di aggiornamento.
     __BUILD_NUM__: JSON.stringify(calcolaNumeroBuild()),

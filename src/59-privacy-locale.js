@@ -1,21 +1,23 @@
 // ═══════════════════════════════════════════════════════════════
 // 59-privacy-locale.js — PALETTO PRIVACY dell'app «Turni Locale» (build senza Supabase).
 //
-// REGOLA: i dati restano SOLO sul telefono. L'app puo' usare internet soltanto per controllare e
-// scaricare i propri aggiornamenti da GitHub (elenco chiuso HOST_CONSENTITI qui sotto, solo richieste
-// di lettura, senza dati). Nessun altro indirizzo e nessun invio: nessuno, nemmeno chi ha creato l'app,
-// deve poter intercettare i dati di chi la usa. Protezioni:
-//  1. Firewall software (questo file): fetch, XMLHttpRequest, WebSocket, EventSource e sendBeacon
-//     rifiutano tutto cio' che non e' interno (data:, blob:, file dell'app) o nell'elenco chiuso.
-//  2. Sigillo: alla prima apertura protetta si memorizza sul telefono l'IMPRONTA di questo file e del
-//     plugin Android degli aggiornamenti (calcolata alla build, vedi vite.config.js). A ogni apertura
-//     l'app confronta l'impronta della versione installata con quella memorizzata: se il paletto e'
-//     stato modificato (ad esempio aggiungendo un indirizzo) o il firewall non c'e' piu', mostra a chi
-//     usa l'app un avviso rosso a tutto schermo («lo sviluppatore torna nella disponibilita'
-//     dell'app e puo' controllare i dati»), con i pulsanti Accetta / Disinstalla, e lo annota nel
-//     suo diario locale.
-//     NB: qualunque modifica a QUESTO file cambia l'impronta e fa comparire l'avviso a tutti.
-// Togliere o allargare questo paletto richiede di modificare di proposito questo file e
+// REGOLA: internet e' libero, ma nessuno — nemmeno chi ha creato l'app — deve poter prendere i dati
+// di chi la usa senza che l'utente lo sappia. Due protezioni:
+//  1. Controllo delle connessioni (questo file): fetch, XMLHttpRequest, sendBeacon, WebSocket ed
+//     EventSource passano da qui. Le connessioni dell'app stessa e il controllo degli aggiornamenti
+//     (sola lettura da GitHub) passano in silenzio; QUALSIASI altra connessione, o invio di dati,
+//     verso un indirizzo nuovo ferma l'app e chiede il permesso all'utente (Consenti / Nega).
+//     Tutto finisce nel «Registro rete» visibile in Impostazioni.
+//  2. Sigillo: alla prima apertura si memorizza sul telefono l'IMPRONTA delle parti che possono
+//     toccare i dati: questo controllo e la sua schermata, tutto il codice Android (nativo), il
+//     manifest con i permessi, le librerie e le dipendenze del progetto (calcolata alla build, vedi
+//     vite.config.js). A ogni apertura l'app confronta l'impronta installata con quella memorizzata:
+//     se e' cambiata (nuovo codice nativo, nuovo permesso, nuova libreria, controllo modificato o
+//     tolto) mostra a chi usa l'app un avviso rosso a tutto schermo («lo sviluppatore torna nella
+//     disponibilita' dell'app e puo' controllare i dati»), con i pulsanti Accetta / Disinstalla, e
+//     lo annota nel suo diario locale.
+//     NB: qualunque modifica a QUESTE parti cambia l'impronta e fa comparire l'avviso a tutti.
+// Togliere o aggirare il paletto richiede di modificare di proposito questo file, la build e
 // tests/privacy-locale.test.js: resta scritto nello storico pubblico del repository.
 // ═══════════════════════════════════════════════════════════════
 
@@ -32,76 +34,138 @@ export const CHIAVE_AVVISI_PRIVACY = "turnipm_privacy_avvisi";
 // La funzione di rete vera, presa PRIMA di metterci il firewall: serve solo per le richieste consentite.
 const fetchOriginale = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 
-// ELENCO CHIUSO: gli unici indirizzi esterni raggiungibili, solo in lettura (GET/HEAD), senza corpo.
-// Sono la pagina delle release di QUESTO progetto su GitHub, da cui l'app si aggiorna.
-export const HOST_CONSENTITI = [
+// Connessioni che passano in silenzio: SOLO lettura (GET/HEAD, senza dati) delle release di QUESTO progetto
+// su GitHub, da cui l'app si aggiorna.
+export const HOST_LETTURA_NOTI = [
   "https://api.github.com/repos/tesonemgs5/turni/",
   "https://github.com/tesonemgs5/turni/releases/download/",
   "https://objects.githubusercontent.com/",
   "https://release-assets.githubusercontent.com/",
 ];
+export const CHIAVE_CONSENSI_RETE = "turnipm_consensi_rete";
+export const CHIAVE_REGISTRO_RETE = "turnipm_registro_rete";
 
-// Consentiti: indirizzi INTERNI (data:, blob:, file dell'app stessa: stessa origine, non passano dalla rete)
-// e gli indirizzi dell'elenco chiuso, solo in lettura e senza corpo. Tutto il resto viene rifiutato.
-export function richiestaConsentita(url, metodo = "GET", conCorpo = false) {
+const hostDi = (testo) => { try { return new URL(testo, globalThis.location && globalThis.location.href).host; } catch { return "(indirizzo non valido)"; } };
+
+// "interna"      = dati interni o file dell'app stessa (non passano dalla rete)
+// "nota"         = lettura delle release di questo progetto su GitHub (aggiornamenti)
+// "da_chiedere"  = qualsiasi altra cosa: serve il permesso dell'utente
+export function classificaRichiesta(url, metodo = "GET", conCorpo = false) {
   const testo = String((url && url.url) || url || "");
-  if (/^(data|blob):/i.test(testo)) return true;
+  if (/^(data|blob):/i.test(testo)) return "interna";
   try {
     const loc = globalThis.location;
-    if (loc && loc.href && new URL(testo, loc.href).origin === loc.origin) return true;
-  } catch { /* indirizzo non valido: si prosegue e verra' rifiutato */ }
+    if (loc && loc.href && new URL(testo, loc.href).origin === loc.origin) return "interna";
+  } catch { /* indirizzo non valido: si prosegue */ }
   const m = String(metodo || "GET").toUpperCase();
-  if (conCorpo || (m !== "GET" && m !== "HEAD")) return false;
-  return HOST_CONSENTITI.some((h) => testo.startsWith(h));
+  if (!conCorpo && (m === "GET" || m === "HEAD") && HOST_LETTURA_NOTI.some((h) => testo.startsWith(h))) return "nota";
+  return "da_chiedere";
 }
+
+// Decisione gia' presa dall'utente per un indirizzo: "sempre" | "mai" | null.
+export const decisioneSalvata = (consensi, host) => (consensi && consensi[host]) || null;
+
+function leggiJson(chiave, vuoto) { try { return JSON.parse(localStorage.getItem(chiave) || "") || vuoto; } catch { return vuoto; } }
+function scriviJson(chiave, v) { try { localStorage.setItem(chiave, JSON.stringify(v)); } catch { /* ignora */ } }
+export const leggiConsensi = () => leggiJson(CHIAVE_CONSENSI_RETE, {});
+export const cancellaConsensi = () => { try { localStorage.removeItem(CHIAVE_CONSENSI_RETE); } catch { /* ignora */ } };
+export const leggiRegistroRete = () => leggiJson(CHIAVE_REGISTRO_RETE, []);
+function scriviRegistro(voce) {
+  const l = leggiRegistroRete();
+  l.push({ quando: new Date().toISOString(), ...voce });
+  scriviJson(CHIAVE_REGISTRO_RETE, l.slice(-200));
+}
+
+// La schermata che chiede il permesso si registra qui (vedi 60-privacy-ui.jsx).
+let chiediAUtente = null;
+export function impostaChiediAUtente(fn) { chiediAUtente = fn; }
+
+// Decide se una richiesta puo' partire. Ritorna true/false e scrive nel Registro rete.
+async function decidi(url, metodo, conCorpo, byte) {
+  const tipo = classificaRichiesta(url, metodo, conCorpo);
+  if (tipo === "interna") return true;
+  const host = hostDi(String(url && url.url ? url.url : url));
+  if (tipo === "nota") { scriviRegistro({ host, metodo, esito: "ok (aggiornamenti)" }); return true; }
+  const salvata = decisioneSalvata(leggiConsensi(), host);
+  if (salvata === "sempre") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "consentita (sempre)" }); return true; }
+  if (salvata === "mai") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "negata (sempre)" }); return false; }
+  let r = "nega";
+  if (chiediAUtente) {
+    try { r = await chiediAUtente({ host, metodo, invia: conCorpo, byte: byte || 0 }); } catch { r = "nega"; }
+  }
+  if (r === "sempre") { const c = leggiConsensi(); c[host] = "sempre"; scriviJson(CHIAVE_CONSENSI_RETE, c); }
+  if (r === "mai") { const c = leggiConsensi(); c[host] = "mai"; scriviJson(CHIAVE_CONSENSI_RETE, c); }
+  const ok = r === "una_volta" || r === "sempre";
+  scriviRegistro({ host, metodo, invia: conCorpo, esito: ok ? (r === "sempre" ? "consentita (sempre)" : "consentita (una volta)") : (r === "mai" ? "negata (sempre)" : "negata") });
+  return ok;
+}
+
+const dimensione = (corpo) => { try { return typeof corpo === "string" ? corpo.length : (corpo && (corpo.size || corpo.byteLength)) || 0; } catch { return 0; } };
 
 export function attivaFirewall() {
   const g = globalThis;
-  const errore = () => new TypeError("Rete bloccata: l'app locale non comunica con indirizzi non consentiti");
+  const negata = () => new TypeError("Rete bloccata: connessione non consentita dall'utente");
   if (typeof g.fetch === "function") {
     const orig = fetchOriginale;
-    g.fetch = (input, init) => {
+    const nuova = async (input, init) => {
       const metodo = (init && init.method) || (input && input.method) || "GET";
-      const conCorpo = Boolean((init && init.body != null) || (input && typeof input === "object" && input.body));
-      return richiestaConsentita(input, metodo, conCorpo) && orig ? orig(input, init) : Promise.reject(errore());
+      const corpo = (init && init.body != null) ? init.body : null;
+      const conCorpo = Boolean(corpo != null || (input && typeof input === "object" && input.body));
+      if (!(await decidi(input, metodo, conCorpo, dimensione(corpo)))) throw negata();
+      return orig(input, init);
     };
+    nuova.__turniFirewall = true;
+    g.fetch = nuova;
   }
   if (typeof g.XMLHttpRequest === "function") {
     const open = g.XMLHttpRequest.prototype.open;
     const send = g.XMLHttpRequest.prototype.send;
     g.XMLHttpRequest.prototype.open = function (metodo, url, ...resto) {
-      if (!richiestaConsentita(url, metodo, false)) throw errore();
+      this.__turniReq = { metodo, url };
       return open.call(this, metodo, url, ...resto);
     };
-    g.XMLHttpRequest.prototype.send = function (corpo) {
-      if (corpo != null) throw errore();
-      return send.call(this);
+    const nuovoSend = function (corpo) {
+      const r = this.__turniReq || { metodo: "GET", url: "" };
+      decidi(r.url, r.metodo, corpo != null, dimensione(corpo)).then((ok) => {
+        if (ok) send.call(this, corpo); else { try { this.abort(); } catch { /* ignora */ } }
+      });
     };
+    nuovoSend.__turniFirewall = true;
+    g.XMLHttpRequest.prototype.send = nuovoSend;
   }
-  const spento = function () { throw errore(); };
-  if (typeof g.WebSocket === "function") g.WebSocket = spento;
-  if (typeof g.EventSource === "function") g.EventSource = spento;
   if (g.navigator && typeof g.navigator.sendBeacon === "function") {
-    try { g.navigator.sendBeacon = () => false; } catch { /* ignora */ }
+    const beacon = g.navigator.sendBeacon.bind(g.navigator);
+    try {
+      g.navigator.sendBeacon = (url, dati) => {
+        decidi(url, "POST", true, dimensione(dati)).then((ok) => { if (ok) beacon(url, dati); });
+        return true;
+      };
+    } catch { /* ignora */ }
+  }
+  // WebSocket / EventSource non si possono mettere in attesa: partono solo verso indirizzi gia' consentiti «sempre».
+  for (const nome of ["WebSocket", "EventSource"]) {
+    const Orig = g[nome];
+    if (typeof Orig !== "function") continue;
+    g[nome] = function (url, ...resto) {
+      const host = hostDi(String(url));
+      if (classificaRichiesta(url, "GET", false) === "interna" || decisioneSalvata(leggiConsensi(), host) === "sempre") return new Orig(url, ...resto);
+      scriviRegistro({ host, metodo: nome, esito: "negata (serve il consenso)" });
+      throw negata();
+    };
   }
 }
 
-// Mette subito il firewall, prima che altro codice parta (questo modulo e' il primo import dell'app).
+// Mette subito il controllo, prima che altro codice parta (questo modulo e' il primo import dell'app).
 if (APP_LOCALE) attivaFirewall();
 
-// Verifica che il firewall sia attivo: una richiesta verso un indirizzo NON consentito deve essere rifiutata
-// dal firewall stesso.
-//  "bloccata"      = il firewall rifiuta gli indirizzi non consentiti (protezione attiva)
-//  "aperta"        = la richiesta e' uscita: il firewall non c'e' piu'
-//  "inconcludente" = non si puo' stabilire (telefono offline, errore diverso)
+// Verifica che il controllo delle connessioni sia al suo posto (nessuna richiesta di rete viene fatta).
+//  "bloccata"      = il controllo c'e' (protezione attiva)
+//  "aperta"        = il controllo non c'e' piu'
 export async function provaRete() {
-  if (typeof globalThis.fetch !== "function") return "inconcludente";
-  try {
-    await globalThis.fetch("https://www.gstatic.com/generate_204", { mode: "no-cors", cache: "no-store" });
-    return "aperta";
-  } catch (e) {
-    return /Rete bloccata/.test(String((e && e.message) || "")) ? "bloccata" : "inconcludente";
-  }
+  const g = globalThis;
+  const presente = Boolean(g.fetch && g.fetch.__turniFirewall)
+    && (typeof g.XMLHttpRequest !== "function" || Boolean(g.XMLHttpRequest.prototype.send && g.XMLHttpRequest.prototype.send.__turniFirewall));
+  return presente ? "bloccata" : "aperta";
 }
 
 // Decide lo stato della privacy. sigillo = quello salvato sul telefono (o null); impronta = quella di questa build;
