@@ -8,33 +8,40 @@ test("quota oraria = importo / 6,25: 15 -> 2,40; 10 -> 1,60; 20 -> 3,20", () => 
   assert.equal(quotaOrariaViabilita(20), 3.2);
 });
 
-test("da 6h15 in su prende tutto, anche con 8 ore", () => {
-  assert.deepEqual(viabilitaGiorno(15, 375), { importo: 15, scalato: 0, oreScalate: 0, minutiMancanti: 0 });
-  assert.equal(viabilitaGiorno(10, 390).importo, 10);
-  assert.equal(viabilitaGiorno(10, 480).importo, 10);
+test("nessun minuto preso: prende il massimo, anche con 8 ore", () => {
+  assert.deepEqual(viabilitaGiorno(15, 375, 375), { importo: 15, scalato: 0, oreScalate: 0, minutiMancanti: 0 });
+  assert.equal(viabilitaGiorno(10, 390, 390).importo, 10);
+  assert.equal(viabilitaGiorno(10, 480, 480).importo, 10);
+  assert.equal(viabilitaGiorno(15, 375, 450).importo, 15); // protrazione: mai oltre il massimo
 });
 
-test("turno 6h30 con mezz'ora presa (6h00): -2,40 su 15, -1,60 su 10", () => {
-  assert.equal(viabilitaGiorno(15, 360).importo, 12.6);
-  assert.equal(viabilitaGiorno(10, 360).importo, 8.4);
+test("modello 6h15 che diventa 6h05 (10 minuti presi): -1 ora", () => {
+  assert.equal(viabilitaGiorno(15, 375, 365).scalato, 2.4);
+  assert.equal(viabilitaGiorno(10, 375, 365).scalato, 1.6);
 });
 
-test("turno 6h15 con mezz'ora presa (5h45): -2,40 su 15, -1,60 su 10", () => {
-  const a = viabilitaGiorno(15, 345), b = viabilitaGiorno(10, 345);
-  assert.equal(a.scalato, 2.4); assert.equal(a.importo, 12.6);
-  assert.equal(b.scalato, 1.6); assert.equal(b.importo, 8.4);
+test("modello 6h30 che diventa 6h20 (10 minuti presi): -1 ora, 15 -> 12,60 e 10 -> 8,40", () => {
+  assert.equal(viabilitaGiorno(15, 390, 380).importo, 12.6);
+  assert.equal(viabilitaGiorno(10, 390, 380).importo, 8.4);
+});
+
+test("mezz'ora presa: -2,40 su 15 e -1,60 su 10, sia da 6h15 che da 6h30", () => {
+  for (const previsti of [375, 390]) {
+    assert.equal(viabilitaGiorno(15, previsti, previsti - 30).scalato, 2.4);
+    assert.equal(viabilitaGiorno(10, previsti, previsti - 30).scalato, 1.6);
+  }
 });
 
 test("ogni frazione di ora conta un'ora intera", () => {
-  assert.equal(viabilitaGiorno(15, 374).oreScalate, 1);      // 1 minuto in meno
-  assert.equal(viabilitaGiorno(15, 315).oreScalate, 1);      // 60 minuti in meno
-  assert.equal(viabilitaGiorno(15, 314).oreScalate, 2);      // 61 minuti in meno
-  assert.equal(viabilitaGiorno(15, 314).importo, 10.2);
+  assert.equal(viabilitaGiorno(15, 375, 374).oreScalate, 1);   // 1 minuto preso
+  assert.equal(viabilitaGiorno(15, 375, 315).oreScalate, 1);   // 60 minuti
+  assert.equal(viabilitaGiorno(15, 375, 314).oreScalate, 2);   // 61 minuti
+  assert.equal(viabilitaGiorno(15, 375, 314).importo, 10.2);
 });
 
 test("non scende mai sotto zero", () => {
-  assert.equal(viabilitaGiorno(15, 0).importo, 0);
-  assert.equal(viabilitaGiorno(10, 10).importo, 0);
+  assert.equal(viabilitaGiorno(15, 375, 0).importo, 0);
+  assert.equal(viabilitaGiorno(10, 375, 10).importo, 0);
 });
 
 test("ticket: da 6h01 (361 minuti); 6h00 precise no", () => {

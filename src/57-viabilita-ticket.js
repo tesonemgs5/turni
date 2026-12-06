@@ -1,24 +1,24 @@
 // ═══════════════════════════════════════════════════════════════
 // 57-viabilita-ticket.js — regole di Viabilità e Ticket (report dedicati).
 //  Viabilità: ogni modello sta in una fascia con il suo importo massimo (10, 15, 20... lo scrivi tu).
-//   Si prende tutto da 6h15 lavorate in su. Sotto, per ogni ora anche solo iniziata si toglie
-//   importo ÷ 6,25 (15 € → 2,40 €, 10 € → 1,60 €).
+//   Il massimo non cresce mai (anche con 8 ore). Per ogni ora, anche solo iniziata, di minuti presi
+//   rispetto alla durata del modello si toglie importo ÷ 6,25 (15 € → 2,40 €, 10 € → 1,60 €).
 //  Ticket: spetta nei giorni con piu' di 6h00 lavorate (da 6h01 = 361 minuti).
 // ═══════════════════════════════════════════════════════════════
 
-export const SOGLIA_VIABILITA_MIN = 375;   // 6h15
 export const ORE_SOGLIA_VIABILITA = 6.25;  // 6h15 in ore: serve a ricavare la quota oraria
 export const SOGLIA_TICKET_MIN = 361;      // 6h01
 
 const arrotonda = (n) => Math.round(n * 100) / 100;
 
-// Euro tolti per ogni ora (anche solo iniziata) sotto le 6h15.
+// Euro tolti per ogni ora (anche solo iniziata) di minuti presi.
 export const quotaOrariaViabilita = (importo) => arrotonda((Number(importo) || 0) / ORE_SOGLIA_VIABILITA);
 
-// importo = massimo della fascia; minutiEffettivi = minuti lavorati nel turno (con protrazioni e minuti presi).
-export function viabilitaGiorno(importo, minutiEffettivi) {
+// importo = massimo della fascia; minutiPrevisti = durata del modello (375 = 6h15, 390 = 6h30...);
+// minutiEffettivi = minuti lavorati davvero (con protrazioni e minuti presi). Mancanti = presi rispetto al modello.
+export function viabilitaGiorno(importo, minutiPrevisti, minutiEffettivi) {
   const max = Number(importo) || 0;
-  const mancanti = Math.max(0, SOGLIA_VIABILITA_MIN - (Number(minutiEffettivi) || 0));
+  const mancanti = Math.max(0, (Number(minutiPrevisti) || 0) - (Number(minutiEffettivi) || 0));
   const oreScalate = Math.ceil(mancanti / 60);
   const scalato = Math.min(max, arrotonda(oreScalate * ((max) / ORE_SOGLIA_VIABILITA)));
   return { importo: arrotonda(Math.max(0, max - scalato)), scalato: arrotonda(scalato), oreScalate, minutiMancanti: mancanti };

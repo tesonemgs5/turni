@@ -8807,8 +8807,8 @@ const importsRecenti = useMemo(()=>{
   }
 
   // Report «Viabilità»: ogni fascia ha il suo importo massimo e i suoi modelli (cfg.fasceViabilita).
-  // Per ogni turno si prende tutto da 6h15 lavorate in su; sotto si toglie, per ogni ora anche solo iniziata,
-  // importo ÷ 6,25 (vedi 57-viabilita-ticket.js).
+  // Per ogni turno si parte dall'importo massimo e si toglie, per ogni ora anche solo iniziata di minuti presi
+  // rispetto al modello, importo ÷ 6,25 (vedi 57-viabilita-ticket.js).
   function computeViabilitaReport(cfg, reportId){
     const {from, to} = getReportRange(cfg);
     const fasce = (cfg?.fasceViabilita||[]).map(f=>({ id:f.id, importo:Number(f.importo)||0, modelli:f.modelli||[], giorni:0, ore:0, scalato:0, totale:0 }));
@@ -8827,7 +8827,7 @@ const importsRecenti = useMemo(()=>{
         for(const e of evts){
           if(!passaEv(e)) continue;
           const f = perModello.get(e.modelloId);
-          const r = viabilitaGiorno(f.importo, minutiEffettiviEvento(e));
+          const r = viabilitaGiorno(f.importo, minutiPrevistiEvento(e), minutiEffettiviEvento(e));
           f.giorni++; f.ore += r.oreScalate; f.scalato += r.scalato; f.totale += r.importo;
         }
       }

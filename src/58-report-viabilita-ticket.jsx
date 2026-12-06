@@ -42,7 +42,7 @@ export function ViabilitaReportCard({ T, r, cfg, data, modelli, modelliOrdinati,
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <NomeReport T={T} r={r} onRename={onRename} accent={accent} />
       <div style={{ fontSize: 11, color: T.sub }}>
-        Importo massimo per modello. Da 6h15 lavorate in su si prende tutto; sotto, per ogni ora anche solo iniziata, si toglie importo ÷ 6,25.
+        Importo massimo per modello. Per ogni ora, anche solo iniziata, di minuti presi rispetto al modello si toglie importo ÷ 6,25.
       </div>
       {fasce.map((f) => {
         const c = calcFascia(f.id);
@@ -55,7 +55,7 @@ export function ViabilitaReportCard({ T, r, cfg, data, modelli, modelliOrdinati,
               <input type="number" step="0.01" value={f.importo ?? ""} placeholder="importo"
                 onChange={(e) => salva(fasce.map((x) => x.id === f.id ? { ...x, importo: e.target.value } : x))}
                 style={{ width: 80, background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 8px", color: T.text, fontSize: 15, fontWeight: 800, textAlign: "right" }} />
-              <span style={{ fontSize: 11, color: T.sub, flex: 1 }}>{quota > 0 ? `-${euro(quota)} per ora sotto 6h15` : ""}</span>
+              <span style={{ fontSize: 11, color: T.sub, flex: 1 }}>{quota > 0 ? `-${euro(quota)} per ogni ora (anche iniziata) presa` : ""}</span>
               <button onClick={() => salva(fasce.filter((x) => x.id !== f.id))}
                 style={{ background: "none", border: "none", color: "#ef4444", fontSize: 18, cursor: "pointer", fontWeight: 700 }}>×</button>
             </div>
