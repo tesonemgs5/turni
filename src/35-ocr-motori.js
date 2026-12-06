@@ -17,6 +17,8 @@
 // appiattisce la gerarchia blocks > paragraphs > lines > words.
 // ═══════════════════════════════════════════════════════════════
 
+import { APP_LOCALE } from "./59-privacy-locale.js";
+
 export const MOTORI_OCR = ["tesseract", "paddle"];
 
 const PADDLE_BASE = "./ocr/pp-ocrv5-mobile/";
@@ -154,7 +156,11 @@ function normalizzaParola(w){
 
 async function leggiTesseract(file, onProgress){
   const { createWorker } = await import("tesseract.js");
+  // App locale (senza internet): lavoratore, motore e lingua vengono dall'app stessa (tool/copia-tesseract.mjs).
+  const base = typeof document !== "undefined" ? new URL("./ocr/tesseract/", document.baseURI).href : "";
+  const percorsiLocali = APP_LOCALE ? { workerPath: base + "worker.min.js", corePath: base, langPath: base, gzip: true } : {};
   const worker = await createWorker("ita", 1, {
+    ...percorsiLocali,
     logger: m => {
       if(m && m.status === "recognizing text" && onProgress) onProgress(Math.round((m.progress || 0) * 100));
     },

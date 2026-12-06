@@ -8,9 +8,13 @@
 //     impedisce all'app di usare la rete.
 //  2. Blocco software: in questo file fetch, XMLHttpRequest, WebSocket, EventSource e sendBeacon
 //     vengono spenti (restano solo i dati interni data:/blob:).
-//  3. Sigillo: alla prima apertura protetta si memorizza un sigillo sul telefono. Se una versione
-//     successiva non ha piu' il blocco (permesso internet tornato, o build non locale), l'app
-//     mostra a chi la usa un avviso a tutto schermo e lo annota nel suo diario locale.
+//  3. Sigillo: alla prima apertura protetta si memorizza sul telefono l'IMPRONTA di questo file
+//     (calcolata alla build, vedi vite.config.js). A ogni apertura l'app confronta l'impronta della
+//     versione installata con quella memorizzata: se questo paletto e' stato modificato, o se il
+//     blocco della rete non c'e' piu', mostra a chi la usa un avviso rosso a tutto schermo
+//     («lo sviluppatore torna nella disponibilita' dell'app e puo' controllare i dati»), con i
+//     pulsanti Accetta / Disinstalla, e lo annota nel suo diario locale.
+//     NB: qualunque modifica a QUESTO file cambia l'impronta e fa comparire l'avviso a tutti.
 // Togliere questo paletto richiede di modificare di proposito questo file, il workflow e
 // tests/privacy-locale.test.js: resta scritto nello storico pubblico del repository.
 // ═══════════════════════════════════════════════════════════════
@@ -19,13 +23,26 @@ export const APP_LOCALE = Boolean(
   typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_APP === "locale"
 );
 export const CHIAVE_SIGILLO_PRIVACY = "turnipm_sigillo_privacy_v1";
-export const SIGILLO_BLOCCO_RETE = "blocco-rete-v1";
+export const SIGILLO_BLOCCO_RETE = "blocco-rete-v1"; // vecchio formato del sigillo (prima dell'impronta)
+export const CHIAVE_ACCETTATA_PRIVACY = "turnipm_privacy_accettata";
+// Impronta di questo file, inserita da vite.config.js al momento della build.
+export const IMPRONTA_PALETTO = typeof __IMPRONTA_PALETTO__ !== "undefined" ? __IMPRONTA_PALETTO__ : "sviluppo";
 export const CHIAVE_AVVISI_PRIVACY = "turnipm_privacy_avvisi";
 
 // La funzione di rete vera, presa PRIMA di spegnerla: serve solo alla verifica del sistema operativo.
 const fetchOriginale = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 
-const urlInterno = (u) => /^(data|blob):/i.test(String((u && u.url) || u || ""));
+// Consentiti solo gli indirizzi INTERNI: data:, blob: e i file dell'app stessa (stessa origine, serviti
+// dall'APK: non passano dalla rete). Tutto il resto e' rete vera e viene rifiutato.
+const urlInterno = (u) => {
+  const testo = String((u && u.url) || u || "");
+  if (/^(data|blob):/i.test(testo)) return true;
+  try {
+    const loc = globalThis.location;
+    if (!loc || !loc.href) return false;
+    return new URL(testo, loc.href).origin === loc.origin;
+  } catch { return false; }
+};
 
 export function bloccaRete() {
   const g = globalThis;
@@ -72,23 +89,43 @@ export async function provaRete(timeoutMs = 4000) {
   }
 }
 
-// Decide lo stato della privacy. sigillo = quello salvato sul telefono (o null).
+// Decide lo stato della privacy. sigillo = quello salvato sul telefono (o null); impronta = quella di questa build;
+// accettata = condizione gia' accettata dall'utente (o null).
 //  ok / primo_avvio : build locale e sistema che blocca la rete (primo_avvio = si salva il sigillo)
-//  rimossa          : il sigillo c'era e ora il blocco non c'e' piu' -> avviso a chi usa l'app
+//  rimossa          : il sigillo c'era e ora il paletto e' cambiato o il blocco non c'e' piu' -> avviso rosso
+//                     (motivo: paletto_modificato | rete_aperta | versione_senza_blocco)
+//  accettata        : stessa situazione di "rimossa", ma l'utente l'ha gia' accettata
 //  non_protetta     : nessun sigillo e nessun blocco completo (es. versione web o con Supabase)
 //  inconcludente    : non si puo' stabilire ora
-export function valutaPrivacy({ locale, rete, sigillo }) {
-  if (rete === "inconcludente") return { stato: "inconcludente", salva: false };
-  if (locale && rete === "bloccata") return { stato: sigillo ? "ok" : "primo_avvio", salva: true };
-  if (sigillo) return { stato: "rimossa", salva: false };
-  return { stato: "non_protetta", salva: false };
+export function valutaPrivacy({ locale, rete, sigillo, impronta = IMPRONTA_PALETTO, accettata = null }) {
+  const sigilloEffettivo = sigillo === SIGILLO_BLOCCO_RETE ? impronta : sigillo; // il vecchio formato vale come uguale
+  const esito = (stato, motivo = null, salva = false) => {
+    if (stato === "rimossa" && accettata === `${impronta}|${motivo}`) return { stato: "accettata", motivo, salva: false };
+    return { stato, motivo, salva };
+  };
+  if (sigilloEffettivo && sigilloEffettivo !== impronta) return esito("rimossa", "paletto_modificato");
+  if (rete === "inconcludente") return { stato: "inconcludente", motivo: null, salva: false };
+  if (locale && rete === "bloccata") return { stato: sigillo ? "ok" : "primo_avvio", motivo: null, salva: true };
+  if (sigillo) return esito("rimossa", locale ? "rete_aperta" : "versione_senza_blocco");
+  return { stato: "non_protetta", motivo: null, salva: false };
 }
 
 export function leggiSigillo() {
   try { return localStorage.getItem(CHIAVE_SIGILLO_PRIVACY); } catch { return null; }
 }
-export function salvaSigillo() {
-  try { localStorage.setItem(CHIAVE_SIGILLO_PRIVACY, SIGILLO_BLOCCO_RETE); } catch { /* ignora */ }
+export function salvaSigillo(impronta = IMPRONTA_PALETTO) {
+  try { localStorage.setItem(CHIAVE_SIGILLO_PRIVACY, impronta); } catch { /* ignora */ }
+}
+export function leggiAccettata() {
+  try { return localStorage.getItem(CHIAVE_ACCETTATA_PRIVACY); } catch { return null; }
+}
+// L'utente ha premuto «Accetta»: da ora il nuovo paletto e' quello di riferimento.
+export function accettaCondizione(motivo, impronta = IMPRONTA_PALETTO) {
+  try {
+    localStorage.setItem(CHIAVE_ACCETTATA_PRIVACY, `${impronta}|${motivo}`);
+    if (motivo === "paletto_modificato") localStorage.setItem(CHIAVE_SIGILLO_PRIVACY, impronta);
+  } catch { /* ignora */ }
+  annotaAvvisoPrivacy("accettato:" + motivo);
 }
 export function annotaAvvisoPrivacy(stato) {
   try {

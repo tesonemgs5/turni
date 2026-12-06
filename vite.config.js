@@ -2,6 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { existsSync, watch } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
@@ -188,6 +190,8 @@ export default defineConfig({
   // ERR_FILE_NOT_FOUND.
   base: './',
   define: {
+    // Impronta del paletto privacy (src/59-privacy-locale.js): l'app locale la memorizza alla prima apertura e avvisa se cambia.
+    __IMPRONTA_PALETTO__: JSON.stringify(createHash('sha256').update(readFileSync('src/59-privacy-locale.js','utf8').replace(/\r\n/g,'\n')).digest('hex').slice(0,16)),
     __APP_VERSION__: JSON.stringify(calcolaVersioneBuild()),
     // Numero di build: conteggio dei commit, uguale su web, APK e popup di aggiornamento.
     __BUILD_NUM__: JSON.stringify(calcolaNumeroBuild()),
@@ -237,6 +241,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        // Tesseract locale (solo build «Turni Locale»): file grandi caricati dall'app stessa, non vanno nella cache del service worker.
+        globIgnores: ['ocr/tesseract/**'],
         // Garantisce che qualsiasi navigazione (apertura o ricarica della
         // pagina) offline venga servita dalla index.html già in cache,
         // invece di lasciare che il browser tenti la rete e fallisca con

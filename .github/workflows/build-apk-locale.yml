@@ -2,7 +2,7 @@ name: Build APK Locale
 
 # App «Turni Locale»: stesso codice dell'app con Supabase, ma SENZA Supabase e SENZA permesso internet.
 # Parte a ogni push, cosi' ogni modifica dell'app arriva anche qui. L'APK resta un artefatto privato
-# (non viene pubblicato): lo scarichi e lo dai tu. Non si aggiorna da solo (non ha rete).
+# (non viene pubblicato): lo scarichi e lo dai tu (resta scaricabile 90 giorni; dopo si rilancia il workflow). Non si aggiorna da solo (non ha rete).
 on:
   push:
     branches: [master]
@@ -63,6 +63,11 @@ jobs:
           sed -i 's/applicationId "com.turni.app"/applicationId "com.turni.locale"/' android/app/build.gradle
           sed -i 's#<string name="app_name">turni</string>#<string name="app_name">Turni Locale</string>#; s#<string name="title_activity_main">turni</string>#<string name="title_activity_main">Turni Locale</string>#; s#com.turni.app#com.turni.locale#g' android/app/src/main/res/values/strings.xml
           sed -i '/android.permission.INTERNET/d; /REQUEST_INSTALL_PACKAGES/d' android/app/src/main/AndroidManifest.xml
+          # Pulsante «Disinstalla» dell'avviso privacy: plugin nativo + permesso di disinstallazione (NON di rete)
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />' android/app/src/main/AndroidManifest.xml
+          cp tool/locale/DisinstallaPlugin.java android/app/src/main/java/com/turni/app/DisinstallaPlugin.java
+          sed -i 's/registerPlugin(TurniUpdatePlugin.class);/registerPlugin(TurniUpdatePlugin.class);\n        registerPlugin(DisinstallaPlugin.class);/' android/app/src/main/java/com/turni/app/MainActivity.java
+          grep -q 'registerPlugin(DisinstallaPlugin.class)' android/app/src/main/java/com/turni/app/MainActivity.java
 
       - name: Cap sync
         run: npm run build && npx cap sync android
@@ -95,4 +100,4 @@ jobs:
             turni-locale.apk.sha256
             permessi.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90

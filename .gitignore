@@ -22,3 +22,6 @@ build-auto.log
 .build-apk.lock
 _backup_prima_applica/
 public/icons/icon-512.png
+
+# Tesseract locale: copiato dalla build «Turni Locale» (tool/copia-tesseract.mjs)
+public/ocr/tesseract/
