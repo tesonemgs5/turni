@@ -18,6 +18,7 @@ import { widgetDisponibile, inviaAlWidget, descriviStatoWidget } from "./17-widg
 import { scaricaFileTesto, inNativo, salvaBackupInCartella, leggiUltimoBackupCartella, scegliCartella } from "./18-scarica-file";
 import { trovaModelloIdentita, tempoDaEvento } from "./31-identita-modello";
 import { fasceIndennitaDi, pulsantiFasciaDi, minutiPerFasceEvento, tariffaOraria } from "./24-fasce-indennita";
+import { viabilitaGiorno, haTicket, mappaModelliFasce, SOGLIA_TICKET_MIN as SOGLIA_TICKET_REPORT } from "./57-viabilita-ticket";
 import { pulisciDocumenti, idEventiDaStore } from "./32-documenti";
 import { descriviModificheReport, aggiungiVersioneReport, marcaOrarioAssegnazioni } from "./40-cronologia-report";
 import { abbinaConRegolaGiorno } from "./43-collegamenti-pi";
@@ -56,6 +57,8 @@ const REPORT_TEMPLATES = [
   { type:"conteggio_turni", label:"Conteggio turni", desc:"Conta i turni per fascia oraria" },
   { type:"turnazione",      label:"Turnazione", desc:"Turni per modello con date, 1°/2° turno automatico" },
   { type:"indennita",       label:"Indennità di servizio", desc:"Calcola le indennità per fascia, con Viabilità/Ticket come sottomenu" },
+  { type:"viabilita",       label:"Viabilità", desc:"Importo per fascia (10 €, 15 €...) con scalata sotto le 6h15" },
+  { type:"ticket",          label:"Ticket", desc:"Un ticket per ogni giorno con più di 6 ore lavorate" },
   { type:"ore_turno",       label:"Ore per turno", desc:"Stima ore lavorate" },
   { type:"straordinari",    label:"Straordinari", desc:"Protrazioni e straordinari" },
   { type:"guadagni",        label:"Guadagni", desc:"Stima guadagni da indennità" },
@@ -8776,7 +8779,7 @@ const importsRecenti = useMemo(()=>{
   // Ticket: un ticket per ogni GIORNO in cui le ore effettivamente
   // lavorate (sommando tutti i turni validi di quel giorno) raggiungono
   // almeno 6h15 (375 minuti).
-  const SOGLIA_TICKET_MIN = 375; // 6h15
+  const SOGLIA_TICKET_MIN = 361; // da 6h01: con 6h00 precise o meno il ticket non spetta
   function computeTicket(modelliInclusi=[], valoreTicket=0, cfgReport=null){
     const {from, to} = getReportRange(cfgReport);
     let giorniConDiritto=0;
@@ -8801,6 +8804,68 @@ const importsRecenti = useMemo(()=>{
       if(minutiGiorno>=SOGLIA_TICKET_MIN) giorniConDiritto++;
     }
     return { giorni:giorniConDiritto, totale:giorniConDiritto*(parseFloat(valoreTicket)||0) };
+  }
+
+  // Report «Viabilità»: ogni fascia ha il suo importo massimo e i suoi modelli (cfg.fasceViabilita).
+  // Per ogni turno si prende tutto da 6h15 lavorate in su; sotto si toglie, per ogni ora anche solo iniziata,
+  // importo ÷ 6,25 (vedi 57-viabilita-ticket.js).
+  function computeViabilitaReport(cfg, reportId){
+    const {from, to} = getReportRange(cfg);
+    const fasce = (cfg?.fasceViabilita||[]).map(f=>({ id:f.id, importo:Number(f.importo)||0, modelli:f.modelli||[], giorni:0, ore:0, scalato:0, totale:0 }));
+    const perModello = mappaModelliFasce(fasce);
+    const passaEv = (e)=>{
+      const ov = (reportId ? (e.reportOverrides||{})[reportId] : null)?.stato || null;
+      if(ov==="escluso") return false;
+      return !e.allDay && perModello.has(e.modelloId);
+    };
+    for(const [dateKey, calMap] of Object.entries(store.events)){
+      if(dateKey < from || dateKey > to) continue;
+      const fuSalta = fuDaSaltare(calMap, passaEv);
+      for(const [cid, evts] of Object.entries(calMap)){
+        if(reportCalIds.length>0 && !reportCalIds.includes(cid)) continue;
+        if(cid===fuSalta) continue;
+        for(const e of evts){
+          if(!passaEv(e)) continue;
+          const f = perModello.get(e.modelloId);
+          const r = viabilitaGiorno(f.importo, minutiEffettiviEvento(e));
+          f.giorni++; f.ore += r.oreScalate; f.scalato += r.scalato; f.totale += r.importo;
+        }
+      }
+    }
+    const somma = (k)=>fasce.reduce((a,f)=>a+f[k],0);
+    return { fasce, totale:somma("totale"), giorni:somma("giorni"), scalato:somma("scalato"), ore:somma("ore") };
+  }
+
+  // Report «Ticket»: un ticket per ogni giorno in cui i minuti effettivi dei modelli scelti superano le 6h00
+  // (da 6h01), sommando i turni del giorno. Il valore del ticket e' nel report (se vuoto, quello generale).
+  function computeTicketReport(cfg, reportId){
+    const {from, to} = getReportRange(cfg);
+    const inclusi = cfg?.modelliInclusi||[];
+    const passaEv = (e)=>{
+      const ov = (reportId ? (e.reportOverrides||{})[reportId] : null)?.stato || null;
+      if(ov==="escluso") return false;
+      if(ov!=="incluso" && inclusi.length>0 && !inclusi.includes(e.modelloId)) return false;
+      return true;
+    };
+    let giorni = 0;
+    for(const [dateKey, calMap] of Object.entries(store.events)){
+      if(dateKey < from || dateKey > to) continue;
+      const fuSalta = fuDaSaltare(calMap, passaEv);
+      let minuti = 0, trovato = false;
+      for(const [cid, evts] of Object.entries(calMap)){
+        if(reportCalIds.length>0 && !reportCalIds.includes(cid)) continue;
+        if(cid===fuSalta) continue;
+        for(const e of evts){
+          if(!passaEv(e)) continue;
+          trovato = true;
+          minuti += e.allDay ? 1440 : minutiEffettiviEvento(e);
+        }
+      }
+      if(trovato && haTicket(minuti)) giorni++;
+    }
+    const valoreCfg = parseFloat(cfg?.valoreTicket);
+    const valore = !isNaN(valoreCfg) ? valoreCfg : (parseFloat(valoreTicket)||0);
+    return { giorni, valore, totale: giorni*valore, soglia: SOGLIA_TICKET_REPORT };
   }
 
   const activeReports = (store.reports||[]).filter(r=>r.active);
@@ -8832,6 +8897,19 @@ const importsRecenti = useMemo(()=>{
         setConteggioConfigs(newCfg);
         saveSettings({conteggio_configs: newCfg});
       }
+    }
+    if(type==="viabilita" || type==="ticket"){
+      // Se in passato c'era gia' un report di questo tipo e l'hai tolto, ritrovi le sue impostazioni
+      // (fasce, importi, modelli): le configurazioni dei report tolti restano salvate.
+      const vivi = new Set((store.reports||[]).map(x=>x.id));
+      const orfani = Object.entries(conteggioConfigs||{}).filter(([cid,c])=>c && c.tipoReport===type && !vivi.has(cid));
+      const base = orfani.length ? orfani[orfani.length-1][1]
+        : (type==="viabilita"
+            ? { fasceFiltro:[], modelliInclusi:[], fasceViabilita:[{id:uid(), importo:15, modelli:[]},{id:uid(), importo:10, modelli:[]}] }
+            : { fasceFiltro:[], modelliInclusi:[] });
+      const newCfg = {...conteggioConfigs, [newReport.id]: {...base, tipoReport:type}};
+      setConteggioConfigs(newCfg);
+      saveSettings({conteggio_configs: newCfg});
     }
   }
 
@@ -9629,6 +9707,8 @@ const importsRecenti = useMemo(()=>{
     computeIndennita,
     computeViabilita,
     computeTicket,
+    computeViabilitaReport,
+    computeTicketReport,
     activeReports,
     inactiveTypes,
     addReport,

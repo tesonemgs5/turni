@@ -15,6 +15,7 @@ import { CalBadge, SmartTimeInput, AutocompleteInput, ColorPickerModal,
   ViabilitaView, TicketConfig, NAV_HEIGHT_CSS, ConfermaEliminazione, CercaModelli, NessunModello, NUM_REPORT } from "./05-Comuni";
 import { haDocumenti } from "./32-documenti";
 import { PulsanteRiposiPI } from "./55-riepilogo-riposi-pi";
+import { ViabilitaReportCard, TicketReportCard } from "./58-report-viabilita-ticket";
 import { useDocumentiVersione } from "./33-documenti-ui";
 import { CronologiaReport } from "./41-cronologia-report-ui";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
@@ -110,7 +111,7 @@ export default function VistaCalendario({ C }){
     removeColoreExtra, updateColoreExtraLabel, replaceColoreEverywhere, saveRotazione, deleteRotazione, updateGrigliaRotazione,
     inserisciEventoGenerico, normOrarioImport, trovaModelloPerTitoloOrario, isRigaProtrazione, tipoProtrazione, importaTurniPdfJson,
     delTuttiEventiImport, importaEventiSingoli, applyRotazione, getReportRange, splitColleghi, computeConteggioForReport,
-    computeMinutiForReport, computeTurnazioneForReport, computeConteggio, computeIndennita, computeViabilita, computeTicket, activeReports, inactiveTypes, addReport,
+    computeMinutiForReport, computeTurnazioneForReport, computeConteggio, computeIndennita, computeViabilita, computeTicket, computeViabilitaReport, computeTicketReport, activeReports, inactiveTypes, addReport,
     removeReport, renameReport, moveReport, getConteggioConfig, updateConteggioConfig, totaleTurni, totaleMinTurni,
     setPrevGrid, REPORT_TEMPLATES, calcolaOrdineModelli, updateFascia, session,
   } = C;
@@ -611,7 +612,12 @@ export default function VistaCalendario({ C }){
       ? computeMinutiForReport(cfg, r.id)
       : r.type==="turnazione"
         ? computeTurnazioneForReport(cfg, r.id)
-        : computeConteggioForReport(cfg, r.id);
+        : r.type==="viabilita"
+          ? computeViabilitaReport(cfg, r.id)
+          : r.type==="ticket"
+            ? computeTicketReport(cfg, r.id)
+            : computeConteggioForReport(cfg, r.id);
+    const euroRiga = (n)=>`€ ${(Number(n)||0).toFixed(2).replace(".",",")}`;
     const pct = totaleTurni>0 ? Math.round((data.totale/totaleTurni)*100) : 0;
 
     return (
@@ -652,7 +658,16 @@ export default function VistaCalendario({ C }){
                 {r.type==="ore_turno"&&(
                   <div style={{fontSize:17,color:T.sub}}>ore</div>
                 )}
+                {r.type==="viabilita"&&(
+                  <div style={{fontSize:14,color:T.sub}}>{data.giorni} turni{data.scalato>0?` · scalati ${euroRiga(data.scalato)}`:""}</div>
+                )}
+                {r.type==="ticket"&&(
+                  <div style={{fontSize:14,color:T.sub}}>{data.giorni} ticket</div>
+                )}
               </div>
+              {(r.type==="viabilita"||r.type==="ticket")&&(
+                <span style={{...NUM_REPORT,fontSize:12.8,minWidth:0,color:T.text,marginRight:10}}>{euroRiga(data.totale)}</span>
+              )}
             {(r.type==="conteggio_turni"||r.type==="turnazione"||r.type==="ore_turno")&&(r.type==="ore_turno"?data.totaleMin>0:data.totale>0)&&(
               <span style={{...NUM_REPORT,fontSize:12.8,minWidth:0,color:T.text,marginRight:10}}>{r.type==="ore_turno"?fmtOreMin(data.totaleMin):data.totale}</span>
             )}
@@ -673,7 +688,7 @@ export default function VistaCalendario({ C }){
                 onChange={iv=>{ const {intervallo:_vecchio, ...resto} = cfg; updateConteggioConfig(r.id, iv ? {...resto, intervallo:iv} : resto); }}/>
               <CronologiaReport T={T} accent={accent} reportId={r.id}
                 onRipristina={(cfgVecchia, motivo)=>updateConteggioConfig(r.id, cfgVecchia, `ripristinato lo stato precedente a «${motivo||"modifica"}»`)}/>
-              <button onClick={()=>setShowReportModelliPicker(r.id)}
+              {r.type!=="viabilita"&&<button onClick={()=>setShowReportModelliPicker(r.id)}
                 style={{display:"flex",alignItems:"center",gap:6,background:"#ffffff",
                   border:`1px solid ${T.border}`,borderRadius:20,padding:"6px 12px",
                   fontSize:14,fontWeight:700,color:"#0f172a",cursor:"pointer"}}>
@@ -694,7 +709,7 @@ export default function VistaCalendario({ C }){
                       padding:"1px 7px",fontSize:13,fontWeight:800}}>{count}</span>
                   );
                 })()}
-              </button>
+              </button>}
             </div>
             {r.type==="conteggio_turni" && (
               <ConteggioConfigCard T={T} r={r} cfg={cfg} data={data} totaleTurni={totaleTurni} labelGlobale={range.label}
@@ -702,6 +717,16 @@ export default function VistaCalendario({ C }){
                 onRename={label=>renameReport(r.id, label)}
                 onUpdateCfg={newCfg=>updateConteggioConfig(r.id, newCfg)}
                 onGoToModelli={()=>setScreen("modelli")}/>
+            )}
+            {r.type==="viabilita" && (
+              <ViabilitaReportCard T={T} r={r} cfg={cfg} data={data} modelli={modelli} modelliOrdinati={modelliOrdinati} accent={accent}
+                onRename={label=>renameReport(r.id, label)}
+                onUpdateCfg={newCfg=>updateConteggioConfig(r.id, newCfg)}/>
+            )}
+            {r.type==="ticket" && (
+              <TicketReportCard T={T} r={r} cfg={cfg} data={data} accent={accent}
+                onRename={label=>renameReport(r.id, label)}
+                onUpdateCfg={newCfg=>updateConteggioConfig(r.id, newCfg)}/>
             )}
             {r.type==="turnazione" && (()=>{
               const modelliFiltratiPerCal = reportCalIds.length>0

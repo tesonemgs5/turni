@@ -1835,18 +1835,18 @@ export function IndennitaConfig({T, r, values, setValues, calc, onSave, onRename
             </div>
             {showAggiungiMenu && (
               <div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:6}}>
-                {!haViabilita&&(
+                {false&&!haViabilita&&( // ora Viabilità e Ticket sono report dedicati
                   <button onClick={()=>aggiungiSottomenu("viabilita")}
                     style={{padding:"10px 12px",borderRadius:8,border:`1px solid ${T.border}`,
                       background:T.s2,color:T.text,textAlign:"left",cursor:"pointer",fontSize:12,fontWeight:700}}>
                     Viabilità <span style={{fontWeight:400,color:T.sub}}>— 15€/giorno turno 6h15/6h30/6h01, scalata per ore mancanti</span>
                   </button>
                 )}
-                {!haTicket&&(
+                {false&&!haTicket&&(
                   <button onClick={()=>aggiungiSottomenu("ticket")}
                     style={{padding:"10px 12px",borderRadius:8,border:`1px solid ${T.border}`,
                       background:T.s2,color:T.text,textAlign:"left",cursor:"pointer",fontSize:12,fontWeight:700}}>
-                    Ticket <span style={{fontWeight:400,color:T.sub}}>— un ticket per giorno con almeno 6h15 lavorate</span>
+                    Ticket <span style={{fontWeight:400,color:T.sub}}>— un ticket per giorno con più di 6h00 lavorate (da 6h01)</span>
                   </button>
                 )}
                 <button onClick={()=>aggiungiSottomenu("collega")}
@@ -2023,7 +2023,7 @@ export function ViabilitaView({T, calc}){
   );
 }
 
-// Ticket: un ticket per ogni giorno con almeno 6h15 di lavoro effettivo
+// Ticket: un ticket per ogni giorno con almeno 6h01 di lavoro effettivo
 // (sommando i turni validi del giorno). Il valore del singolo ticket è
 // impostabile dall'utente, salvato in settings come le altre indennità.
 export function TicketConfig({T, valoreTicket, setValoreTicket, calc, onSave}){
