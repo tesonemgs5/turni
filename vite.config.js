@@ -3,8 +3,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { existsSync, watch } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, watch } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 // Calcola la "versione" dell'app come ggmmaa.hhmm riferita al momento in cui
