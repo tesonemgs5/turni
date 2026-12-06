@@ -154,7 +154,8 @@ test("AGGIORNAMENTI: l'app locale ha release e canale propri e non tocca quelli 
 test("PALETTO: l'impronta del paletto viene calcolata alla build e usata dall'app", () => {
   assert.match(leggi("vite.config.js"), /__IMPRONTA_PALETTO__/);
   assert.match(leggi("src/59-privacy-locale.js"), /IMPRONTA_PALETTO/);
-  const v = leggi("vite.config.js");
+  assert.match(leggi("vite.config.js"), /improntaPaletto\(\)/);
+  const v = leggi("tool/impronta-paletto.mjs");
   for (const parte of ["59-privacy-locale.js", "60-privacy-ui.jsx", "android/app/src/main/java", "AndroidManifest.xml", "build.gradle", "dependencies"]) assert.ok(v.includes(parte), "impronta senza: " + parte);
   assert.match(leggi("src/60-privacy-ui.jsx"), /Lo sviluppatore torna nella disponibilità dell'applicazione/);
 });
@@ -163,4 +164,13 @@ test("OCR senza internet: Tesseract locale solo nella build locale", () => {
   assert.match(leggi("tool/copia-tesseract.mjs"), /VITE_APP/);
   assert.match(leggi("src/35-ocr-motori.js"), /percorsiLocali/);
   assert.match(leggi("package.json"), /"prebuild": "node tool\/copia-tesseract\.mjs"/);
+});
+
+test("PUBBLICO: il workflow firma l'APK con un'attestazione e segnala nelle novita' se l'impronta del paletto cambia", () => {
+  const w = leggi(".github/workflows/build-apk-locale.yml");
+  assert.match(w, /attest-build-provenance/);
+  assert.match(w, /attestations: write/);
+  assert.match(w, /ATTENZIONE PRIVACY/);
+  assert.match(w, /<!-- impronta:%s -->/);
+  assert.match(w, /node tool\/impronta-paletto\.mjs/);
 });

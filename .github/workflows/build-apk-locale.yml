@@ -21,10 +21,13 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+      id-token: write       # firma pubblica che prova da quale commit e workflow arriva l'APK
+      attestations: write
     env:
       APK_BUILD_NUM: ${{ github.run_number }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      impronta: ${{ steps.impronta.outputs.impronta }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -70,6 +73,12 @@ jobs:
           sed -i 's/registerPlugin(TurniUpdatePlugin.class);/registerPlugin(TurniUpdatePlugin.class);\n        registerPlugin(DisinstallaPlugin.class);/' android/app/src/main/java/com/turni/app/MainActivity.java
           grep -q 'registerPlugin(DisinstallaPlugin.class)' android/app/src/main/java/com/turni/app/MainActivity.java
 
+      # Impronta del paletto privacy (stessa funzione usata dalla build): serve a segnalare nelle novita'
+      # se cambia da una versione all'altra.
+      - name: Impronta del paletto privacy
+        id: impronta
+        run: echo "impronta=$(node tool/impronta-paletto.mjs)" >> "$GITHUB_OUTPUT"
+
       - name: Cap sync
         run: npm run build && npx cap sync android
 
@@ -91,6 +100,12 @@ jobs:
           VERSION=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # Attestazione pubblica (verificabile da chiunque con: gh attestation verify turni.apk --repo tesonemgs5/turni):
+      # prova che questo APK e' stato costruito da questo workflow, dal commit indicato, e non altrove.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: turni.apk
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: turni-locale-apk-${{ github.run_id }}
@@ -109,6 +124,7 @@ jobs:
     env:
       APK_BUILD_NUM: ${{ github.run_number }}
       VERSION: ${{ needs.apk-locale.outputs.version }}
+      IMPRONTA: ${{ needs.apk-locale.outputs.impronta }}
       GH_REPO: ${{ github.repository }}
     steps:
       # Serve solo src/aggiornamenti.json (novità mostrate nel pop-up dell'app)
@@ -196,6 +212,12 @@ jobs:
             SUBJECT=$(printf '%s' "$HEAD_MSG" | head -n 1 | sed -E 's/^[0-9]+[[:space:]]+//')
             NOTE="• ${SUBJECT:-Miglioramenti e correzioni}"
           fi
+          # PRIVACY: se l'impronta del paletto e' cambiata rispetto alla release locale precedente, lo scrive in
+          # grande nelle novita' (le vede chi ha gia' l'app nel pop-up di aggiornamento, PRIMA di installare).
+          PREV_IMPRONTA=$(printf '%s' "$PREV_BODY" | sed -n 's/.*<!-- impronta:\([0-9a-f]*\) -->.*/\1/p' | head -1)
+          if [ -n "$PREV_IMPRONTA" ] && [ "$PREV_IMPRONTA" != "$IMPRONTA" ]; then
+            NOTE=$(printf '%s\n\n%s' "⚠️ ATTENZIONE PRIVACY: questa versione CAMBIA le protezioni della privacy (codice Android, permessi, librerie o controllo delle connessioni). Alla prima apertura vedrai un avviso rosso: leggilo prima di accettare." "$NOTE")
+          fi
           # Novita' di ogni build nel canale (note.json): l'app mostra anche quelle delle build saltate.
           printf '%s' "$NOTE" > note-testo.txt
           SEMINA=""
@@ -205,8 +227,8 @@ jobs:
           else
             echo "::warning::note.json non aggiornato"
           fi
-          BODY=$(printf '%s\n\n%s\n<!-- update-kind:%s -->\n<!-- agg:%s -->\n<!-- app-build:%s -->\n<!-- commit:%s -->' \
-            "$NOTE" "$KIND_LINE" "$KIND" "$MAX_N" "$APK_BUILD_NUM" "${GITHUB_SHA::7}")
+          BODY=$(printf '%s\n\n%s\n<!-- update-kind:%s -->\n<!-- agg:%s -->\n<!-- app-build:%s -->\n<!-- commit:%s -->\n<!-- impronta:%s -->' \
+            "$NOTE" "$KIND_LINE" "$KIND" "$MAX_N" "$APK_BUILD_NUM" "${GITHUB_SHA::7}" "$IMPRONTA")
           # Fino a 3 tentativi: un errore momentaneo di GitHub non deve far fallire la build.
           for TENTATIVO in 1 2 3; do
             gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true

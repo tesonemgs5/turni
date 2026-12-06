@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, existsSync, statSync, watch } from 'node:fs';
+import { readFileSync, existsSync, watch } from 'node:fs';
+import { improntaPaletto } from './tool/impronta-paletto.mjs';
 import { basename, dirname, resolve } from 'node:path';
 
 // Calcola la "versione" dell'app come ggmmaa.hhmm riferita al momento in cui
@@ -179,29 +180,6 @@ function riavviaSuNuovoCommit() {
       });
     },
   };
-}
-
-// Impronta del PALETTO PRIVACY dell'app «Turni Locale»: tutto cio' che puo' toccare i dati dell'utente.
-// L'app la memorizza alla prima apertura e, se cambia (nuovo codice nativo, nuovo permesso, nuova libreria,
-// controllo delle connessioni modificato), avvisa l'utente con un popup rosso. Le versioni (versionCode/Name)
-// cambiano a ogni build e non contano.
-function improntaPaletto() {
-  const norm = (t) => t.replace(/\r\n/g, '\n');
-  const leggi = (f) => (existsSync(f) ? norm(readFileSync(f, 'utf8')) : '');
-  const java = (dir) => readdirSync(dir).sort().flatMap((n) => {
-    const p = dir + '/' + n;
-    return statSync(p).isDirectory() ? java(p) : (n.endsWith('.java') ? [p] : []);
-  });
-  const parti = [
-    leggi('src/59-privacy-locale.js'),
-    leggi('src/60-privacy-ui.jsx'),
-    ...java('android/app/src/main/java').map((f) => f + '\n' + leggi(f)),
-    leggi('android/app/src/main/AndroidManifest.xml'),
-    leggi('android/app/build.gradle').split('\n').filter((r) => !/versionCode|versionName/.test(r)).join('\n'),
-    leggi('android/app/capacitor.build.gradle'),
-    Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies || {}).sort().join(','),
-  ];
-  return createHash('sha256').update(parti.join('\n---\n')).digest('hex').slice(0, 16);
 }
 
 export default defineConfig({
