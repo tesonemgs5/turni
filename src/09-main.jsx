@@ -9,6 +9,7 @@ import { registerSW } from 'virtual:pwa-register'
 import AvvisoAggiornamento from './12-avviso-aggiornamento.jsx'
 import { GuardiaPrivacy } from './60-privacy-ui.jsx'
 import { GateAttivazione } from './62-attivazione-ui.jsx'
+import { GateInformativa } from './64-informativa-ui.jsx'
 import { attivaMaiuscoloGlobale } from './24-maiuscolo.js'
 import { SUPABASE_CONFIGURATO, CHIAVE_MODALITA_LOCALE, CHIAVE_ULTIMO_UTENTE } from './42-regola-supabase.js'
 import { chiaveArchivioLocale, chiediArchivioPermanente } from './48-archivio-locale.js'
@@ -90,7 +91,7 @@ function modalitaLocaleAttiva() {
 function Root() {
   const [locale, setLocale] = useState(modalitaLocaleAttiva);
   const sessioneFinta = useMemo(() => sessioneSoloLocale(), []);
-  if (locale) return <GuardiaPrivacy><AvvisoAggiornamento /><GateAttivazione><App session={sessioneFinta} /></GateAttivazione></GuardiaPrivacy>;
+  if (locale) return <GuardiaPrivacy><AvvisoAggiornamento /><GateInformativa><GateAttivazione><App session={sessioneFinta} /></GateAttivazione></GateInformativa></GuardiaPrivacy>;
   return <RootCollegato onContinuaLocale={() => {
     try { localStorage.setItem(CHIAVE_MODALITA_LOCALE, '1'); } catch { /* ignora */ }
     setLocale(true);

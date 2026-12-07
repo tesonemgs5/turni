@@ -23,6 +23,7 @@ import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
 import { ImpostazioniAggiornamenti, inApk } from "./12-avviso-aggiornamento";
 import SezioneStatistiche from "./statistiche";
 import { StatoPrivacy } from "./60-privacy-ui";
+import { InformativaPrivacy } from "./64-informativa-ui";
 import { APP_LOCALE } from "./59-privacy-locale";
 import AGGIORNAMENTI_APP from "./aggiornamenti.json";
 import { QuartineSection } from "./16-QuartineSection";
@@ -2781,6 +2782,7 @@ export default function VistaModelli({ C }){
       )}
 
       <StatoPrivacy T={T}/>
+      <InformativaPrivacy T={T}/>
 
       {inApk()&&(
         <SecCollapsible label="AGGIORNAMENTI APP" T={T}>
