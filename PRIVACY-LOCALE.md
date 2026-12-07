@@ -27,3 +27,11 @@ Chi sviluppa l'app non ha alcun interesse a vedere i dati di chi la usa. Se ques
 Chi sviluppa l'app può sempre pubblicare una versione diversa. Le protezioni qui sopra servono a far sì che **non possa farlo in
 silenzio**: ogni modifica lascia una traccia nel repository pubblico, cambia l'impronta, compare nelle novità e fa apparire
 l'avviso rosso sul telefono.
+
+## Attivazione su autorizzazione
+- L'APK da solo **non funziona**: all'avvio mostra l'ID del telefono e chiede un codice di attivazione.
+- Il codice è una **firma digitale** di «ID del telefono + scadenza», generata solo da chi ha la chiave privata (segreto del
+  repository, mai nel codice). L'app la controlla offline con la chiave pubblica.
+- Un APK copiato su un altro telefono, o un codice girato a un altro telefono, **non funziona**: l'ID è diverso.
+- L'ID è un'impronta del telefono senza dati personali; lo manda l'utente, a mano. Nessun invio automatico.
+- Limite: è un controllo offline; chi smonta e modifica l'APK può aggirarlo.

@@ -1,0 +1,48 @@
+name: Attiva dispositivo Locale
+
+# Genera il codice di attivazione di «Turni Locale» per un telefono. Si lancia a mano (Actions → Run workflow),
+# scrivendo l'ID che l'app mostra. La chiave privata sta nel segreto ATTIVAZIONE_CHIAVE_PRIVATA e non esce mai.
+# NB: in un repository pubblico il risultato (ID + codice) e' leggibile da tutti: e' inutile a chiunque altro,
+# perche' il codice vale solo per quell'ID. Non scrivere nomi o dati personali.
+on:
+  workflow_dispatch:
+    inputs:
+      id_dispositivo:
+        description: "ID mostrato dall'app (es. 1A2B-3C4D-5E6F)"
+        required: true
+      giorni:
+        description: "Giorni di validita' (0 = senza scadenza)"
+        required: true
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  codice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Genera il codice
+        env:
+          ID_DISPOSITIVO: ${{ inputs.id_dispositivo }}
+          GIORNI: ${{ inputs.giorni }}
+          ATTIVAZIONE_CHIAVE_PRIVATA: ${{ secrets.ATTIVAZIONE_CHIAVE_PRIVATA }}
+        run: |
+          CODICE=$(node tool/attiva-locale.mjs "$ID_DISPOSITIVO" "$GIORNI")
+          {
+            echo "### Codice di attivazione"
+            echo
+            echo "ID: \`$(echo "$ID_DISPOSITIVO" | tr a-f A-F)\` · validità giorni: $GIORNI (0 = senza scadenza)"
+            echo
+            echo '```'
+            echo "$CODICE"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$CODICE"
