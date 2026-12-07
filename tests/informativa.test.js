@@ -40,7 +40,7 @@ test("INFORMATIVA: dice come disattivare gli aggiornamenti e indica l'email di c
   assert.match(t, /disattivare gli aggiornamenti automatici/);
   assert.match(t, /«Solo manuale»/);
   assert.match(t, /Controlla aggiornamenti ora/);
-  assert.equal(FORNITORE_CONTATTO, "Infoesuggerimenti@gmail.com");
-  assert.match(t, /Per domande scrivi a Infoesuggerimenti@gmail\.com\./);
+  assert.equal(FORNITORE_CONTATTO, "infoesuggerimenti@gmail.com");
+  assert.match(t, /Per domande scrivi a infoesuggerimenti@gmail\.com\./);
   assert.doesNotMatch(t, /\+?\d[\d\s]{8,}\d/); // nessun numero di telefono
 });

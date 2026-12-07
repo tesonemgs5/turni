@@ -38,4 +38,4 @@ l'avviso rosso sul telefono.
 - Limiti: è un controllo offline; chi smonta e modifica l'APK può aggirarlo, e chi cambia l'orologio può allungare la finestra.
 
 ## Contatto
-Per domande sulla privacy: Infoesuggerimenti@gmail.com. Il testo che vede l'utente è in [`INFORMATIVA-PRIVACY-LOCALE.md`](INFORMATIVA-PRIVACY-LOCALE.md).
+Per domande sulla privacy: infoesuggerimenti@gmail.com. Il testo che vede l'utente è in [`INFORMATIVA-PRIVACY-LOCALE.md`](INFORMATIVA-PRIVACY-LOCALE.md).

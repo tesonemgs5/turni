@@ -6,7 +6,7 @@ _Versione 2026-12-07. Questo file è generato da `src/63-informativa.js` (tool/g
 Turni Locale tiene i tuoi turni e le tue impostazioni SOLO sul tuo telefono. Non ha account, non ha server, non invia i tuoi dati a nessuno e lo sviluppatore non può vederli. Nessuna pubblicità, nessuna analisi d'uso, nessun tracciamento.
 
 ## Chi fornisce l'app
-L'app ti è fornita dalla persona che te l'ha data (di seguito «lo sviluppatore»). Per domande scrivi a Infoesuggerimenti@gmail.com.
+L'app ti è fornita dalla persona che te l'ha data (di seguito «lo sviluppatore»). Per domande scrivi a infoesuggerimenti@gmail.com.
 
 ## Quali dati usa l'app
 I dati che inserisci tu: turni, modelli, note, impostazioni, report, eventuali documenti allegati. Restano nella memoria dell'app sul tuo telefono. L'app non ti chiede nome, email, numero di telefono o posizione e non accede a contatti, account, foto o messaggi.

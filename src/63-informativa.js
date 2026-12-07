@@ -11,7 +11,7 @@ export const CHIAVE_INFORMATIVA_LETTA = "turnipm_informativa_letta";
 
 // Nome e contatto (solo email, senza numero di telefono) di chi fornisce l'app. Se vuoti, il testo dice «chi ti ha fornito l'app».
 export const FORNITORE_NOME = "";
-export const FORNITORE_CONTATTO = "Infoesuggerimenti@gmail.com";
+export const FORNITORE_CONTATTO = "infoesuggerimenti@gmail.com";
 
 export function sezioniInformativa(nome = FORNITORE_NOME, contatto = FORNITORE_CONTATTO) {
   const fornitore = nome ? `da ${nome} (di seguito «lo sviluppatore»)` : "dalla persona che te l'ha data (di seguito «lo sviluppatore»)";
