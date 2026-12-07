@@ -34,3 +34,13 @@ test("l'informativa e' la prima schermata dell'app locale, prima dell'attivazion
   assert.match(leggi("src/02-Modelli.jsx"), /<InformativaPrivacy T=\{T\}\/>/);
   assert.ok(sezioniInformativa().length >= 8);
 });
+
+test("INFORMATIVA: dice come disattivare gli aggiornamenti e indica l'email di contatto (senza telefono)", () => {
+  const t = testoInformativa();
+  assert.match(t, /disattivare gli aggiornamenti automatici/);
+  assert.match(t, /«Solo manuale»/);
+  assert.match(t, /Controlla aggiornamenti ora/);
+  assert.equal(FORNITORE_CONTATTO, "Infoesuggerimenti@gmail.com");
+  assert.match(t, /Per domande scrivi a Infoesuggerimenti@gmail\.com\./);
+  assert.doesNotMatch(t, /\+?\d[\d\s]{8,}\d/); // nessun numero di telefono
+});

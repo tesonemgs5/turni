@@ -36,3 +36,6 @@ l'avviso rosso sul telefono.
 - **Non condivisibile:** alla prima attivazione l'app si lega a quel telefono. Un APK o dei dati copiati su un altro telefono non partono.
 - **Nessun dato:** niente ID da scambiare, niente server, niente registro. Dall'app non parte nulla.
 - Limiti: è un controllo offline; chi smonta e modifica l'APK può aggirarlo, e chi cambia l'orologio può allungare la finestra.
+
+## Contatto
+Per domande sulla privacy: Infoesuggerimenti@gmail.com. Il testo che vede l'utente è in [`INFORMATIVA-PRIVACY-LOCALE.md`](INFORMATIVA-PRIVACY-LOCALE.md).

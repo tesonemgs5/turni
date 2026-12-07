@@ -174,3 +174,8 @@ test("PUBBLICO: il workflow firma l'APK con un'attestazione e segnala nelle novi
   assert.match(w, /<!-- impronta:%s -->/);
   assert.match(w, /node tool\/impronta-paletto\.mjs/);
 });
+
+test("README: descrive Turni Locale e rimanda ai documenti pubblici", () => {
+  const r = leggi("README.md");
+  for (const parte of ["Turni Locale", "PRIVACY-LOCALE.md", "INFORMATIVA-PRIVACY-LOCALE.md", "password-attivazione-locale.yml", "Solo manuale"]) assert.ok(r.includes(parte), "README senza: " + parte);
+});

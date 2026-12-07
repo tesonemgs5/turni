@@ -9,12 +9,12 @@
 export const VERSIONE_INFORMATIVA = "2026-12-07";
 export const CHIAVE_INFORMATIVA_LETTA = "turnipm_informativa_letta";
 
-// Nome e contatto (email o telefono) di chi fornisce l'app. Se vuoti, il testo dice «chi ti ha fornito l'app».
+// Nome e contatto (solo email, senza numero di telefono) di chi fornisce l'app. Se vuoti, il testo dice «chi ti ha fornito l'app».
 export const FORNITORE_NOME = "";
-export const FORNITORE_CONTATTO = "";
+export const FORNITORE_CONTATTO = "Infoesuggerimenti@gmail.com";
 
 export function sezioniInformativa(nome = FORNITORE_NOME, contatto = FORNITORE_CONTATTO) {
-  const fornitore = nome ? `${nome} (di seguito «lo sviluppatore»)` : "la persona che ti ha fornito l'app (di seguito «lo sviluppatore»)";
+  const fornitore = nome ? `da ${nome} (di seguito «lo sviluppatore»)` : "dalla persona che te l'ha data (di seguito «lo sviluppatore»)";
   const contattaci = contatto
     ? `Per domande scrivi a ${contatto}.`
     : "Per domande rivolgiti a chi ti ha fornito l'app.";
@@ -25,7 +25,7 @@ export function sezioniInformativa(nome = FORNITORE_NOME, contatto = FORNITORE_C
     },
     {
       titolo: "Chi fornisce l'app",
-      testo: `L'app ti è fornita da ${fornitore}. ${contattaci}`,
+      testo: `L'app ti è fornita ${fornitore}. ${contattaci}`,
     },
     {
       titolo: "Quali dati usa l'app",
@@ -37,7 +37,7 @@ export function sezioniInformativa(nome = FORNITORE_NOME, contatto = FORNITORE_C
     },
     {
       titolo: "Internet e connessioni",
-      testo: "L'app funziona anche senza internet. Per controllare e scaricare i suoi aggiornamenti legge le release del progetto su GitHub: in questo caso GitHub riceve, come per ogni richiesta web, il tuo indirizzo IP e dati tecnici, ed è titolare autonomo di quel trattamento (informativa di GitHub: docs.github.com/privacy). Qualsiasi altra connessione, o invio di dati, viene fermata e ti viene chiesto il permesso; tutto resta scritto nel «Registro rete» in Impostazioni.",
+      testo: "L'app funziona anche senza internet. Per controllare e scaricare i suoi aggiornamenti legge le release del progetto su GitHub: in questo caso GitHub riceve, come per ogni richiesta web, il tuo indirizzo IP e dati tecnici, ed è titolare autonomo di quel trattamento (informativa di GitHub: docs.github.com/privacy). Qualsiasi altra connessione, o invio di dati, viene fermata e ti viene chiesto il permesso; tutto resta scritto nel «Registro rete» in Impostazioni. Puoi disattivare gli aggiornamenti automatici: in Impostazioni → «Aggiornamenti app» scegli «Solo manuale». Così l'app non controlla da sola: si collega a GitHub solo quando apri quella sezione o premi «Controlla aggiornamenti ora». Senza aggiornamenti non ricevi correzioni e nuove funzioni.",
     },
     {
       titolo: "Funzioni che attivi tu",
