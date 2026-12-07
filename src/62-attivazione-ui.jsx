@@ -43,7 +43,8 @@ export function GateAttivazione({ children }) {
       : "Codice non valido. Incollalo per intero, così come l'hai ricevuto.");
   };
   const copia = async () => { try { await navigator.clipboard.writeText(stato.id); setCopiato(true); setTimeout(() => setCopiato(false), 1500); } catch { /* ignora */ } };
-  const invia = async () => { try { await Share.share({ text: `ID per attivare Turni Locale: ${stato.id}` }); } catch { copia(); } };
+  const invia = async () => { try { await Share.share({ text: `Richiesta di attivazione di Turni Locale. ID del mio telefono: ${stato.id}` }); } catch { copia(); } };
+  const incolla = async () => { try { const t = await navigator.clipboard.readText(); if (t) { setCodice(t); setErrore(""); } } catch { setErrore("Non riesco a leggere gli appunti: incolla il codice a mano nel riquadro."); } };
   const scaduta = stato.motivo === "scaduto";
   const btn = { padding: "12px 16px", borderRadius: 12, border: "none", fontWeight: 800, fontSize: 15, cursor: "pointer" };
   return (
@@ -51,13 +52,14 @@ export function GateAttivazione({ children }) {
       <div style={{ fontSize: 44 }}>🔐</div>
       <div style={{ fontSize: 22, fontWeight: 900 }}>{scaduta ? "Attivazione scaduta" : "Turni Locale"}</div>
       <div style={{ fontSize: 14.5, lineHeight: 1.5, maxWidth: 400, color: "#cbd5e1" }}>
-        {scaduta ? "Chiedi un nuovo codice mandando di nuovo questo ID." : "Questa app funziona solo dopo l'autorizzazione di chi te l'ha data e solo su questo telefono. Manda questo ID, poi incolla qui il codice che ricevi."}
+        {scaduta ? "Chiedi un nuovo codice mandando di nuovo questo ID." : "Questa app funziona solo dopo l'autorizzazione di chi te l'ha data e solo su questo telefono. Tocca «Richiedi attivazione» per mandare l'ID a chi te l'ha data, poi incolla qui il codice che ricevi."}
       </div>
       <div style={{ fontFamily: "monospace", fontSize: 26, fontWeight: 900, letterSpacing: 2, background: "#1e293b", borderRadius: 12, padding: "12px 18px" }}>{stato.id}</div>
       <div style={{ display: "flex", gap: 10 }}>
         <button onClick={copia} style={{ ...btn, background: "#334155", color: "#f1f5f9" }}>{copiato ? "Copiato ✔" : "Copia ID"}</button>
-        <button onClick={invia} style={{ ...btn, background: "#38bdf8", color: "#0f172a" }}>Invia ID</button>
+        <button onClick={invia} style={{ ...btn, background: "#38bdf8", color: "#0f172a" }}>Richiedi attivazione</button>
       </div>
+      <button onClick={incolla} style={{ ...btn, background: "#334155", color: "#f1f5f9", width: "100%", maxWidth: 400 }}>Incolla il codice copiato</button>
       <textarea value={codice} onChange={(e) => { setCodice(e.target.value); setErrore(""); }} placeholder="Incolla qui il codice di attivazione" rows={3}
         style={{ width: "100%", maxWidth: 400, background: "#1e293b", color: "#f1f5f9", border: "1px solid #334155", borderRadius: 10, padding: 10, fontSize: 13, fontFamily: "monospace" }} />
       {errore && <div style={{ color: "#fca5a5", fontSize: 13.5, maxWidth: 400 }}>{errore}</div>}

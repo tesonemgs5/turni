@@ -4,6 +4,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { idDispositivo, verificaCodice, FORMATO_ID, CHIAVE_PUBBLICA_ATTIVAZIONE, messaggioAttivazione } from "../src/61-attivazione.js";
 import { createPrivateKey, sign } from "node:crypto";
+import { estraiId } from "../tool/attiva-locale.mjs";
 
 // Chiavi di prova (NON quelle vere): la chiave privata vera non e' in nessun file.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -62,4 +63,9 @@ test("SICUREZZA: nessuna chiave privata nel repository; l'app locale e' bloccata
   }
   assert.match(readFileSync(radice + "src/09-main.jsx", "utf-8"), /<GateAttivazione>/);
   assert.match(readFileSync(radice + ".github/workflows/attiva-dispositivo-locale.yml", "utf-8"), /secrets\.ATTIVAZIONE_CHIAVE_PRIVATA/);
+});
+
+test("dal messaggio ricevuto si ricava l'ID da solo", () => {
+  assert.equal(estraiId("Richiesta di attivazione di Turni Locale. ID del mio telefono: 1a2b-3c4d-5e6f"), "1A2B-3C4D-5E6F");
+  assert.equal(estraiId("  1A2B-3C4D-5E6F "), "1A2B-3C4D-5E6F");
 });

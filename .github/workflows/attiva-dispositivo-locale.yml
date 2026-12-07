@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       id_dispositivo:
-        description: "ID mostrato dall'app (es. 1A2B-3C4D-5E6F)"
+        description: "ID dell'app (es. 1A2B-3C4D-5E6F) oppure tutto il messaggio ricevuto: l'ID viene estratto da solo"
         required: true
       giorni:
         description: "Giorni di validita' (0 = senza scadenza)"

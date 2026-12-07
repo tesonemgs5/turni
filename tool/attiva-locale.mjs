@@ -7,6 +7,12 @@ import { messaggioAttivazione, verificaCodice, FORMATO_ID } from "../src/61-atti
 
 const giornoLocale = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// Accetta anche tutto il messaggio ricevuto («Richiesta di attivazione… ID: 1A2B-3C4D-5E6F»): ne ricava l'ID.
+export function estraiId(testo) {
+  const m = String(testo || "").toUpperCase().match(/[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/);
+  return m ? m[0] : String(testo || "").trim().toUpperCase();
+}
+
 export function generaCodice(privataPem, id, giorni = 0, adesso = new Date()) {
   if (!FORMATO_ID.test(id)) throw new Error("ID non valido: deve essere come 1A2B-3C4D-5E6F");
   const n = Number(giorni) || 0;
@@ -25,6 +31,6 @@ if (process.argv[1] && process.argv[1].endsWith("attiva-locale.mjs")) {
   try {
     const pem = process.env.ATTIVAZIONE_CHIAVE_PRIVATA;
     if (!pem) throw new Error("Manca ATTIVAZIONE_CHIAVE_PRIVATA");
-    console.log(generaCodice(pem, String(process.argv[2] || "").trim().toUpperCase(), process.argv[3] || 0));
+    console.log(generaCodice(pem, estraiId(process.argv[2]), process.argv[3] || 0));
   } catch (e) { console.error("Errore: " + e.message); process.exit(1); }
 }
