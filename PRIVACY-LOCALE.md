@@ -28,10 +28,11 @@ Chi sviluppa l'app può sempre pubblicare una versione diversa. Le protezioni qu
 silenzio**: ogni modifica lascia una traccia nel repository pubblico, cambia l'impronta, compare nelle novità e fa apparire
 l'avviso rosso sul telefono.
 
-## Attivazione su autorizzazione
-- L'APK da solo **non funziona**: all'avvio mostra l'ID del telefono e chiede un codice di attivazione.
-- Il codice è una **firma digitale** di «ID del telefono + scadenza», generata solo da chi ha la chiave privata (segreto del
-  repository, mai nel codice). L'app la controlla offline con la chiave pubblica.
-- Un APK copiato su un altro telefono, o un codice girato a un altro telefono, **non funziona**: l'ID è diverso.
-- L'ID è un'impronta del telefono senza dati personali; lo manda l'utente, a mano. Nessun invio automatico.
-- Limite: è un controllo offline; chi smonta e modifica l'APK può aggirarlo.
+## Attivazione su autorizzazione (password monouso)
+- L'APK da solo **non funziona**: all'avvio chiede una password.
+- La password è una **firma digitale** di «finestra di validità + durata dell'attivazione + numero casuale», generata solo da chi ha
+  la chiave privata (segreto del repository, mai nel codice). L'app la controlla offline con la chiave pubblica.
+- **Monouso:** vale pochi minuti e una volta usata l'app la ricorda come usata; passata la finestra non funziona più su nessun telefono.
+- **Non condivisibile:** alla prima attivazione l'app si lega a quel telefono. Un APK o dei dati copiati su un altro telefono non partono.
+- **Nessun dato:** niente ID da scambiare, niente server, niente registro. Dall'app non parte nulla.
+- Limiti: è un controllo offline; chi smonta e modifica l'APK può aggirarlo, e chi cambia l'orologio può allungare la finestra.

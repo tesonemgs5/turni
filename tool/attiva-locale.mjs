@@ -1,36 +1,29 @@
-// Genera il codice di attivazione di «Turni Locale» per un telefono.
-//   ATTIVAZIONE_CHIAVE_PRIVATA="$(cat chiave.pem)" node tool/attiva-locale.mjs 1A2B-3C4D-5E6F [giorni]
-// giorni = validita' (0 o omesso = senza scadenza). In GitHub si usa il workflow «Attiva dispositivo Locale»,
-// che legge la chiave dal segreto del repository.
-import { createPrivateKey, sign } from "node:crypto";
-import { messaggioAttivazione, verificaCodice, FORMATO_ID } from "../src/61-attivazione.js";
+// Genera una PASSWORD MONOUSO di attivazione per «Turni Locale» (nessun ID da conoscere).
+//   ATTIVAZIONE_CHIAVE_PRIVATA="$(cat chiave.pem)" node tool/attiva-locale.mjs [minuti] [giorni]
+// minuti = per quanto tempo la password si puo' usare (predefinito 20); giorni = durata dell'attivazione
+// dopo l'uso (0 o omesso = senza scadenza). In GitHub si usa il workflow «Password attivazione Locale».
+import { createPrivateKey, sign, randomBytes } from "node:crypto";
+import { messaggioPassword, verificaPassword } from "../src/61-attivazione.js";
 
-const giornoLocale = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-// Accetta anche tutto il messaggio ricevuto («Richiesta di attivazione… ID: 1A2B-3C4D-5E6F»): ne ricava l'ID.
-export function estraiId(testo) {
-  const m = String(testo || "").toUpperCase().match(/[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/);
-  return m ? m[0] : String(testo || "").trim().toUpperCase();
-}
-
-export function generaCodice(privataPem, id, giorni = 0, adesso = new Date()) {
-  if (!FORMATO_ID.test(id)) throw new Error("ID non valido: deve essere come 1A2B-3C4D-5E6F");
-  const n = Number(giorni) || 0;
-  if (n < 0 || !Number.isInteger(n)) throw new Error("Giorni non validi");
-  let scadenza = "0";
-  if (n > 0) { const d = new Date(adesso); d.setDate(d.getDate() + n); scadenza = giornoLocale(d); }
-  const firma = sign(null, Buffer.from(messaggioAttivazione(id, scadenza)), createPrivateKey(privataPem)).toString("base64url");
-  const codice = `${scadenza}.${firma}`;
-  // Controllo di sicurezza: il codice deve risultare valido con la chiave pubblica incorporata nell'app.
-  const v = verificaCodice(codice, id, giornoLocale(adesso));
-  if (!v.valido) throw new Error("La chiave privata non corrisponde alla chiave pubblica dell'app");
-  return codice;
+export function generaPassword(privataPem, minuti = 20, giorni = 0, adesso = Date.now()) {
+  const m = Number(minuti), g = Number(giorni) || 0;
+  if (!Number.isInteger(m) || m < 1 || m > 1440) throw new Error("Minuti non validi (da 1 a 1440)");
+  if (!Number.isInteger(g) || g < 0 || g > 36500) throw new Error("Giorni non validi");
+  const fineMin = Math.floor(adesso / 60000) + m;
+  const nonce = randomBytes(8).toString("hex");
+  const firma = sign(null, Buffer.from(messaggioPassword(fineMin, g, nonce)), createPrivateKey(privataPem)).toString("base64url");
+  const password = `${fineMin}.${g}.${nonce}.${firma}`;
+  // Controllo di sicurezza: deve risultare valida con la chiave pubblica incorporata nell'app.
+  if (!verificaPassword(password, adesso).valido) throw new Error("La chiave privata non corrisponde alla chiave pubblica dell'app");
+  return { password, fineMin };
 }
 
 if (process.argv[1] && process.argv[1].endsWith("attiva-locale.mjs")) {
   try {
     const pem = process.env.ATTIVAZIONE_CHIAVE_PRIVATA;
     if (!pem) throw new Error("Manca ATTIVAZIONE_CHIAVE_PRIVATA");
-    console.log(generaCodice(pem, estraiId(process.argv[2]), process.argv[3] || 0));
+    const { password, fineMin } = generaPassword(pem, process.argv[2] || 20, process.argv[3] || 0);
+    console.log(`SCADE_FINESTRA_MIN=${fineMin}`);
+    console.log(password);
   } catch (e) { console.error("Errore: " + e.message); process.exit(1); }
 }

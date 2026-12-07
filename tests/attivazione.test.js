@@ -1,49 +1,78 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { idDispositivo, verificaCodice, FORMATO_ID, CHIAVE_PUBBLICA_ATTIVAZIONE, messaggioAttivazione } from "../src/61-attivazione.js";
-import { createPrivateKey, sign } from "node:crypto";
-import { estraiId } from "../tool/attiva-locale.mjs";
+import { idDispositivo, verificaPassword, messaggioPassword, statoAttivazione, scadenzaAttivazione, CHIAVE_PUBBLICA_ATTIVAZIONE } from "../src/61-attivazione.js";
 
 // Chiavi di prova (NON quelle vere): la chiave privata vera non e' in nessun file.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const pubProva = Buffer.from(publicKey.export({ format: "jwk" }).x, "base64url").toString("base64");
-const firma = (id, scadenza, chiave = privateKey) => `${scadenza}.${sign(null, Buffer.from(messaggioAttivazione(id, scadenza)), chiave).toString("base64url")}`;
-const ID = idDispositivo("android-id-di-prova");
-const OGGI = "2026-12-07";
+const ORA = Date.UTC(2026, 11, 7, 12, 0, 0);
+const NONCE = "a1b2c3d4e5f60718";
+const crea = (fineMin, giorni = 0, nonce = NONCE, chiave = privateKey) =>
+  `${fineMin}.${giorni}.${nonce}.${sign(null, Buffer.from(messaggioPassword(fineMin, giorni, nonce)), chiave).toString("base64url")}`;
+const fineTra = (minuti) => Math.floor(ORA / 60000) + minuti;
 
-test("ID telefono: formato fisso, stabile, diverso per telefoni diversi", () => {
-  assert.match(ID, FORMATO_ID);
-  assert.equal(idDispositivo("android-id-di-prova"), ID);
-  assert.notEqual(idDispositivo("altro-telefono"), ID);
+test("password valida dentro la finestra", () => {
+  const v = verificaPassword(crea(fineTra(20)), ORA, [], pubProva);
+  assert.deepEqual(v, { valido: true, motivo: "ok", nonce: NONCE, giorni: 0 });
+  assert.equal(verificaPassword(crea(fineTra(0)), ORA, [], pubProva).valido, true); // ultimo minuto incluso
 });
 
-test("codice valido per il telefono giusto: senza scadenza e con scadenza", () => {
-  assert.deepEqual(verificaCodice(firma(ID, "0"), ID, OGGI, pubProva), { valido: true, motivo: "ok", scadenza: "0" });
-  assert.equal(verificaCodice(firma(ID, "2027-01-31"), ID, OGGI, pubProva).valido, true);
-  assert.equal(verificaCodice(firma(ID, "2026-12-07"), ID, OGGI, pubProva).valido, true); // ultimo giorno incluso
+test("MONOUSO: scaduta la finestra non vale piu', su nessun telefono", () => {
+  const p = crea(fineTra(20));
+  assert.equal(verificaPassword(p, ORA + 21 * 60000, [], pubProva).motivo, "finestra_scaduta");
 });
 
-test("NON CONDIVISIBILE: lo stesso codice su un altro telefono non vale", () => {
-  const altro = idDispositivo("telefono-di-un-amico");
-  assert.equal(verificaCodice(firma(ID, "0"), altro, OGGI, pubProva).motivo, "firma");
+test("MONOUSO: dopo l'uso quel numero risulta usato e non si puo' riusare", () => {
+  const p = crea(fineTra(20));
+  assert.equal(verificaPassword(p, ORA, [NONCE], pubProva).motivo, "gia_usata");
+  assert.equal(verificaPassword(p, ORA, ["altro"], pubProva).valido, true);
 });
 
-test("codice scaduto, manomesso, di un'altra chiave o malformato: rifiutato", () => {
-  assert.equal(verificaCodice(firma(ID, "2026-12-06"), ID, OGGI, pubProva).motivo, "scaduto");
-  const c = firma(ID, "2026-12-07");
-  assert.equal(verificaCodice(c.replace("2026-12-07", "2099-12-31"), ID, OGGI, pubProva).motivo, "firma"); // scadenza allungata a mano
-  const altraChiave = generateKeyPairSync("ed25519").privateKey;
-  assert.equal(verificaCodice(firma(ID, "0", altraChiave), ID, OGGI, pubProva).motivo, "firma");
-  assert.equal(verificaCodice("", ID, OGGI, pubProva).motivo, "assente");
-  assert.equal(verificaCodice("abc", ID, OGGI, pubProva).motivo, "formato");
-  assert.equal(verificaCodice("0.corto", ID, OGGI, pubProva).motivo, "formato");
+test("password manomessa o di un'altra chiave: rifiutata", () => {
+  const p = crea(fineTra(20));
+  const lunga = p.replace(`${fineTra(20)}.`, `${fineTra(99999)}.`);          // finestra allungata a mano
+  assert.equal(verificaPassword(lunga, ORA + 3600000, [], pubProva).motivo, "firma");
+  assert.equal(verificaPassword(p.replace(".0.", ".9999."), ORA, [], pubProva).motivo, "firma"); // durata cambiata
+  const altra = generateKeyPairSync("ed25519").privateKey;
+  assert.equal(verificaPassword(crea(fineTra(20), 0, NONCE, altra), ORA, [], pubProva).motivo, "firma");
+  assert.equal(verificaPassword("", ORA, [], pubProva).motivo, "assente");
+  assert.equal(verificaPassword("abc", ORA, [], pubProva).motivo, "formato");
+  assert.equal(verificaPassword(`${fineTra(20)}.0.${NONCE}.corta`, ORA, [], pubProva).motivo, "formato");
 });
 
-test("il codice si puo' incollare con spazi e a capo", () => {
-  const c = firma(ID, "0");
-  assert.equal(verificaCodice("  " + c.slice(0, 40) + "\n" + c.slice(40) + " ", ID, OGGI, pubProva).valido, true);
+test("la password si puo' incollare con spazi e a capo", () => {
+  const p = crea(fineTra(20));
+  assert.equal(verificaPassword("  " + p.slice(0, 50) + "\n" + p.slice(50) + " ", ORA, [], pubProva).valido, true);
+});
+
+test("durata dell'attivazione: 0 = mai; N giorni = scadenza", () => {
+  assert.equal(scadenzaAttivazione(0), "0");
+  assert.equal(scadenzaAttivazione(30, new Date(2026, 11, 7)), "2027-01-06");
+  assert.equal(verificaPassword(crea(fineTra(20), 30), ORA, [], pubProva).giorni, 30);
+});
+
+test("NON CONDIVISIBILE: l'attivazione e' legata al telefono; dati copiati altrove non partono", () => {
+  const io = idDispositivo("android-id-mio"), altro = idDispositivo("android-id-di-un-amico");
+  const record = { nonce: NONCE, id: io, scade: "0" };
+  assert.deepEqual(statoAttivazione(record, io, "2026-12-07"), { attivo: true, motivo: "ok", scade: "0" });
+  assert.equal(statoAttivazione(record, altro, "2026-12-07").motivo, "altro_telefono");
+  assert.equal(statoAttivazione(null, io, "2026-12-07").motivo, "assente");
+});
+
+test("attivazione a tempo: ultimo giorno incluso, poi scaduta", () => {
+  const id = idDispositivo("x");
+  const r = { nonce: NONCE, id, scade: "2026-12-31" };
+  assert.equal(statoAttivazione(r, id, "2026-12-31").attivo, true);
+  assert.equal(statoAttivazione(r, id, "2027-01-01").motivo, "scaduta");
+});
+
+test("impronta del telefono: formato fisso, stabile, diversa per telefoni diversi", () => {
+  const a = idDispositivo("uno");
+  assert.match(a, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.equal(idDispositivo("uno"), a);
+  assert.notEqual(idDispositivo("due"), a);
 });
 
 test("la chiave pubblica incorporata e' una chiave Ed25519 di 32 byte", () => {
@@ -62,10 +91,5 @@ test("SICUREZZA: nessuna chiave privata nel repository; l'app locale e' bloccata
     for (const f of visita(radice + cartella)) assert.ok(!readFileSync(f, "utf-8").includes(marcatore), "chiave privata in " + f);
   }
   assert.match(readFileSync(radice + "src/09-main.jsx", "utf-8"), /<GateAttivazione>/);
-  assert.match(readFileSync(radice + ".github/workflows/attiva-dispositivo-locale.yml", "utf-8"), /secrets\.ATTIVAZIONE_CHIAVE_PRIVATA/);
-});
-
-test("dal messaggio ricevuto si ricava l'ID da solo", () => {
-  assert.equal(estraiId("Richiesta di attivazione di Turni Locale. ID del mio telefono: 1a2b-3c4d-5e6f"), "1A2B-3C4D-5E6F");
-  assert.equal(estraiId("  1A2B-3C4D-5E6F "), "1A2B-3C4D-5E6F");
+  assert.match(readFileSync(radice + ".github/workflows/password-attivazione-locale.yml", "utf-8"), /secrets\.ATTIVAZIONE_CHIAVE_PRIVATA/);
 });
