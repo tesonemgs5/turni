@@ -7,7 +7,7 @@ const leggi = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf-8");
 
 test("l'informativa copre i punti essenziali", () => {
   const t = testoInformativa().toLowerCase();
-  for (const parola of ["solo sul tuo telefono", "non invia", "github", "indirizzo ip", "garante", "senza garanzie", "indicativi", "avviso rosso", "backup", "registro rete"]) {
+  for (const parola of ["solo sul tuo telefono", "non invia", "github", "indirizzo ip", "garante", "senza garanzie", "indicativi", "avviso rosso", "backup"]) {
     assert.ok(t.includes(parola), "manca: " + parola);
   }
 });

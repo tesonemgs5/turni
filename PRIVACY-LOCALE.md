@@ -8,7 +8,7 @@ Chi sviluppa l'app non ha alcun interesse a vedere i dati di chi la usa. Se ques
 - Tiene turni e impostazioni **solo sul telefono**. Non ha account, server, sincronizzazione o statistiche d'uso.
 - Internet funziona, ma **ogni connessione verso un indirizzo nuovo, o ogni invio di dati, ferma l'app e chiede il permesso**
   all'utente (Nega / Consenti questa volta / Consenti sempre). Passano in silenzio solo i file dell'app e la **lettura**
-  delle release di questo progetto su GitHub per gli aggiornamenti. Tutto è scritto nel *Registro rete* (Impostazioni).
+  delle release di questo progetto su GitHub per gli aggiornamenti.
 
 ## Cosa succede se qualcuno la modifica
 - L'app salva sul telefono, alla prima apertura, l'**impronta** di tutto ciò che può toccare i dati: il controllo delle
@@ -21,7 +21,6 @@ Chi sviluppa l'app non ha alcun interesse a vedere i dati di chi la usa. Se ques
 ## Come verificare da soli
 - Attestazione: `gh attestation verify turni.apk --repo tesonemgs5/turni`
 - Permessi dell'APK: `aapt2 dump permissions turni.apk`
-- Connessioni: il *Registro rete* dentro l'app elenca ogni connessione con indirizzo ed esito. Il poco traffico che Android può mostrare per l'app (pochi KB) è solo quello del controllo aggiornamenti e della prima attivazione.
 
 ## Limiti onesti
 Chi sviluppa l'app può sempre pubblicare una versione diversa. Le protezioni qui sopra servono a far sì che **non possa farlo in

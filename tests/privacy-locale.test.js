@@ -100,7 +100,7 @@ test("attivaFirewall: indirizzo nuovo = chiede all'utente; nega -> la richiesta 
     await assert.rejects(() => fetch("https://spia.example/x"), /Rete bloccata/);
     await assert.rejects(() => fetch("https://spia.example/y"), /Rete bloccata/);
     assert.equal(domande.length, 2);
-    assert.match(memoria.get("turnipm_registro_rete"), /spia\.example/);
+    assert.equal(memoria.has("turnipm_registro_rete"), false); // nessun registro delle connessioni
   } finally {
     impostaChiediAUtente(null);
     globalThis.fetch = salvato.fetch;

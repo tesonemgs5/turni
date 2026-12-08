@@ -7,7 +7,6 @@
 //     EventSource passano da qui. Le connessioni dell'app stessa e il controllo degli aggiornamenti
 //     (sola lettura da GitHub) passano in silenzio; QUALSIASI altra connessione, o invio di dati,
 //     verso un indirizzo nuovo ferma l'app e chiede il permesso all'utente (Consenti / Nega).
-//     Tutto finisce nel «Registro rete» visibile in Impostazioni.
 //  2. Sigillo: alla prima apertura si memorizza sul telefono l'IMPRONTA delle parti che possono
 //     toccare i dati: questo controllo e la sua schermata, tutto il codice Android (nativo), il
 //     manifest con i permessi, le librerie e le dipendenze del progetto (calcolata alla build, vedi
@@ -50,7 +49,6 @@ export const REGISTRO_TOKEN = {
   chiave: String(ENV.VITE_ATTIVAZIONE_CHIAVE || ""),
 };
 export const CHIAVE_CONSENSI_RETE = "turnipm_consensi_rete";
-export const CHIAVE_REGISTRO_RETE = "turnipm_registro_rete";
 
 const hostDi = (testo) => { try { return new URL(testo, globalThis.location && globalThis.location.href).host; } catch { return "(indirizzo non valido)"; } };
 
@@ -78,36 +76,27 @@ export const decisioneSalvata = (consensi, host) => (consensi && consensi[host])
 function leggiJson(chiave, vuoto) { try { return JSON.parse(localStorage.getItem(chiave) || "") || vuoto; } catch { return vuoto; } }
 function scriviJson(chiave, v) { try { localStorage.setItem(chiave, JSON.stringify(v)); } catch { /* ignora */ } }
 export const leggiConsensi = () => leggiJson(CHIAVE_CONSENSI_RETE, {});
-export const cancellaConsensi = () => { try { localStorage.removeItem(CHIAVE_CONSENSI_RETE); } catch { /* ignora */ } };
-export const leggiRegistroRete = () => leggiJson(CHIAVE_REGISTRO_RETE, []);
-function scriviRegistro(voce) {
-  const l = leggiRegistroRete();
-  l.push({ quando: new Date().toISOString(), ...voce });
-  scriviJson(CHIAVE_REGISTRO_RETE, l.slice(-200));
-}
 
 // La schermata che chiede il permesso si registra qui (vedi 60-privacy-ui.jsx).
 let chiediAUtente = null;
 export function impostaChiediAUtente(fn) { chiediAUtente = fn; }
 
-// Decide se una richiesta puo' partire. Ritorna true/false e scrive nel Registro rete.
+// Decide se una richiesta puo' partire. Ritorna true/false.
 async function decidi(url, metodo, conCorpo, byte) {
   const tipo = classificaRichiesta(url, metodo, conCorpo);
   if (tipo === "interna") return true;
   const host = hostDi(String(url && url.url ? url.url : url));
-  if (tipo === "nota") { scriviRegistro({ host, metodo, esito: metodo === "POST" ? "ok (verifica token)" : "ok (aggiornamenti)" }); return true; }
+  if (tipo === "nota") return true;
   const salvata = decisioneSalvata(leggiConsensi(), host);
-  if (salvata === "sempre") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "consentita (sempre)" }); return true; }
-  if (salvata === "mai") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "negata (sempre)" }); return false; }
+  if (salvata === "sempre") return true;
+  if (salvata === "mai") return false;
   let r = "nega";
   if (chiediAUtente) {
     try { r = await chiediAUtente({ host, metodo, invia: conCorpo, byte: byte || 0 }); } catch { r = "nega"; }
   }
   if (r === "sempre") { const c = leggiConsensi(); c[host] = "sempre"; scriviJson(CHIAVE_CONSENSI_RETE, c); }
   if (r === "mai") { const c = leggiConsensi(); c[host] = "mai"; scriviJson(CHIAVE_CONSENSI_RETE, c); }
-  const ok = r === "una_volta" || r === "sempre";
-  scriviRegistro({ host, metodo, invia: conCorpo, esito: ok ? (r === "sempre" ? "consentita (sempre)" : "consentita (una volta)") : (r === "mai" ? "negata (sempre)" : "negata") });
-  return ok;
+  return r === "una_volta" || r === "sempre";
 }
 
 const dimensione = (corpo) => { try { return typeof corpo === "string" ? corpo.length : (corpo && (corpo.size || corpo.byteLength)) || 0; } catch { return 0; } };
@@ -159,7 +148,6 @@ export function attivaFirewall() {
     g[nome] = function (url, ...resto) {
       const host = hostDi(String(url));
       if (classificaRichiesta(url, "GET", false) === "interna" || decisioneSalvata(leggiConsensi(), host) === "sempre") return new Orig(url, ...resto);
-      scriviRegistro({ host, metodo: nome, esito: "negata (serve il consenso)" });
       throw negata();
     };
   }

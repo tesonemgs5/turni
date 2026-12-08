@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { registerPlugin } from "@capacitor/core";
-import { APP_LOCALE, IMPRONTA_PALETTO, provaRete, valutaPrivacy, leggiSigillo, salvaSigillo, leggiAccettata, accettaCondizione, annotaAvvisoPrivacy, impostaChiediAUtente, leggiRegistroRete, leggiConsensi, cancellaConsensi } from "./59-privacy-locale.js";
+import { APP_LOCALE, IMPRONTA_PALETTO, provaRete, valutaPrivacy, leggiSigillo, salvaSigillo, leggiAccettata, accettaCondizione, annotaAvvisoPrivacy, impostaChiediAUtente } from "./59-privacy-locale.js";
 
 // Plugin nativo presente solo nell'APK «Turni Locale» (apre la disinstallazione di Android).
 const Disinstalla = registerPlugin("Disinstalla");
@@ -54,7 +54,6 @@ function AvvisoRete() {
         {bottone("Nega", "nega", true)}
         {bottone("Consenti questa volta", "una_volta", false)}
         {bottone(`Consenti sempre per ${info.host}`, "sempre", false)}
-        {bottone("Nega sempre", "mai", false)}
       </div>
     </div>
   );
@@ -78,9 +77,9 @@ export function GuardiaPrivacy({ children }) {
       </div>
       <div style={{ fontSize: 15, lineHeight: 1.45, maxWidth: 440 }}>
         {motivo === "paletto_modificato"
-          ? "La protezione della privacy di questa app è stata modificata rispetto a quando l'hai installata."
+          ? "La privacy di questa app è cambiata rispetto a quando l'hai installata."
           : "Questa versione dell'app non controlla più le connessioni verso internet."}
-        {" "}I tuoi dati potrebbero lasciare il telefono. Se non te lo aspettavi, disinstalla l'app e chiedi spiegazioni a chi te l'ha data.
+        {" "}I tuoi dati potrebbero lasciare il telefono. Se sei d'accordo, accetta e continua; se non lo sei, disinstalla l'app.
       </div>
       {messaggio && <div style={{ fontSize: 13, background: "rgba(0,0,0,0.3)", borderRadius: 8, padding: "8px 12px", maxWidth: 440 }}>{messaggio}</div>}
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
@@ -93,35 +92,6 @@ export function GuardiaPrivacy({ children }) {
           Accetta e continua
         </button>
       </div>
-    </div>
-  );
-}
-
-// Elenco delle ultime connessioni dell'app e degli indirizzi per cui hai deciso «sempre» o «mai».
-function RegistroRete({ T }) {
-  const [aperto, setAperto] = useState(false);
-  const [, rinfresca] = useState(0);
-  const registro = leggiRegistroRete().slice(-15).reverse();
-  const consensi = Object.entries(leggiConsensi());
-  return (
-    <div style={{ marginTop: 10 }}>
-      <button onClick={() => setAperto((v) => !v)} style={{ background: "none", border: "none", color: T.text, fontWeight: 800, fontSize: 12.5, cursor: "pointer", padding: 0 }}>
-        Registro rete ({registro.length}) {aperto ? "▲" : "▼"}
-      </button>
-      {aperto && (
-        <div style={{ marginTop: 6, fontSize: 12, color: T.sub, lineHeight: 1.5 }}>
-          {registro.length === 0 && <div>Nessuna connessione ancora.</div>}
-          {registro.map((r, i) => (
-            <div key={i}>{new Date(r.quando).toLocaleString("it-IT")} · {r.host} · {r.metodo}{r.invia ? " (invia dati)" : ""} · {r.esito}</div>
-          ))}
-          {consensi.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <b style={{ color: T.text }}>Scelte salvate:</b> {consensi.map(([h, v]) => `${h}: ${v}`).join(" · ")}
-              <div><button onClick={() => { cancellaConsensi(); rinfresca((n) => n + 1); }} style={{ marginTop: 4, padding: "5px 10px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontWeight: 700, fontSize: 11.5, cursor: "pointer" }}>Azzera le scelte</button></div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -142,15 +112,13 @@ export function StatoPrivacy({ T }) {
       <div style={{ fontWeight: 900, fontSize: 14, color: colore }}>{titolo}</div>
       <div style={{ fontSize: 12.5, color: T.sub, marginTop: 6, lineHeight: 1.45 }}>
         Questa app tiene i tuoi dati sul telefono: non ha account né sincronizzazione. Internet funziona normalmente, ma se l'app prova a
-        inviare dati o a collegarsi a un indirizzo nuovo ti ferma e ti chiede il permesso; tutto resta scritto nel registro qui sotto.
+        inviare dati o a collegarsi a un indirizzo nuovo ti ferma e ti chiede il permesso.
         Se qualcuno modificasse l'app per arrivare ai tuoi dati (nuovo codice Android, nuovi permessi, nuove librerie, o questo controllo),
         alla prima apertura della nuova versione vedi un avviso rosso a tutto schermo.
       </div>
       <div style={{ fontSize: 12.5, color: T.sub, marginTop: 8, lineHeight: 1.45 }}>
         <b style={{ color: T.text }}>Controllo delle connessioni:</b> {rete === "bloccata" ? "attivo ✔" : rete === "aperta" ? "non c'è più ✖" : "non determinato"}.
-        Ogni connessione dell'app è elencata nel registro qui sotto, con il motivo.
       </div>
-      <RegistroRete T={T} />
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
         <button onClick={verifica} style={{ padding: "7px 12px", borderRadius: 8, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontWeight: 700, fontSize: 12, cursor: "pointer" }}>Ripeti verifica</button>
         <span style={{ fontSize: 11, color: T.sub }}>Impronta: {IMPRONTA_PALETTO}</span>
