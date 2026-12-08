@@ -148,7 +148,7 @@ export function StatoPrivacy({ T }) {
       </div>
       <div style={{ fontSize: 12.5, color: T.sub, marginTop: 8, lineHeight: 1.45 }}>
         <b style={{ color: T.text }}>Controllo delle connessioni:</b> {rete === "bloccata" ? "attivo ✔" : rete === "aperta" ? "non c'è più ✖" : "non determinato"}.
-        Puoi verificarlo anche da Android: Impostazioni → App → «Turni Locale» → Uso dati.
+        Ogni connessione dell'app è elencata nel registro qui sotto, con il motivo.
       </div>
       <RegistroRete T={T} />
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
