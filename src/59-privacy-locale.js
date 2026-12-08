@@ -42,6 +42,13 @@ export const HOST_LETTURA_NOTI = [
   "https://objects.githubusercontent.com/",
   "https://release-assets.githubusercontent.com/",
 ];
+// Server di verifica dei token monouso (solo la funzione «usa_token»: segna un numero casuale come usato).
+// Si configura alla build con VITE_ATTIVAZIONE_URL e VITE_ATTIVAZIONE_CHIAVE (chiave pubblica «anon»).
+const ENV = (typeof import.meta !== "undefined" && import.meta.env) || {};
+export const REGISTRO_TOKEN = {
+  url: String(ENV.VITE_ATTIVAZIONE_URL || "").replace(/\/+$/, ""),
+  chiave: String(ENV.VITE_ATTIVAZIONE_CHIAVE || ""),
+};
 export const CHIAVE_CONSENSI_RETE = "turnipm_consensi_rete";
 export const CHIAVE_REGISTRO_RETE = "turnipm_registro_rete";
 
@@ -50,7 +57,7 @@ const hostDi = (testo) => { try { return new URL(testo, globalThis.location && g
 // "interna"      = dati interni o file dell'app stessa (non passano dalla rete)
 // "nota"         = lettura delle release di questo progetto su GitHub (aggiornamenti)
 // "da_chiedere"  = qualsiasi altra cosa: serve il permesso dell'utente
-export function classificaRichiesta(url, metodo = "GET", conCorpo = false) {
+export function classificaRichiesta(url, metodo = "GET", conCorpo = false, registroUrl = REGISTRO_TOKEN.url) {
   const testo = String((url && url.url) || url || "");
   if (/^(data|blob):/i.test(testo)) return "interna";
   try {
@@ -58,6 +65,9 @@ export function classificaRichiesta(url, metodo = "GET", conCorpo = false) {
     if (loc && loc.href && new URL(testo, loc.href).origin === loc.origin) return "interna";
   } catch { /* indirizzo non valido: si prosegue */ }
   const m = String(metodo || "GET").toUpperCase();
+  // Alla prima attivazione l'app segna il proprio token come usato: UNICA richiesta con dati consentita in silenzio,
+  // e contiene solo il numero casuale del token.
+  if (registroUrl && m === "POST" && testo === `${registroUrl}/rest/v1/rpc/usa_token`) return "nota";
   if (!conCorpo && (m === "GET" || m === "HEAD") && HOST_LETTURA_NOTI.some((h) => testo.startsWith(h))) return "nota";
   return "da_chiedere";
 }
@@ -85,7 +95,7 @@ async function decidi(url, metodo, conCorpo, byte) {
   const tipo = classificaRichiesta(url, metodo, conCorpo);
   if (tipo === "interna") return true;
   const host = hostDi(String(url && url.url ? url.url : url));
-  if (tipo === "nota") { scriviRegistro({ host, metodo, esito: "ok (aggiornamenti)" }); return true; }
+  if (tipo === "nota") { scriviRegistro({ host, metodo, esito: metodo === "POST" ? "ok (verifica token)" : "ok (aggiornamenti)" }); return true; }
   const salvata = decisioneSalvata(leggiConsensi(), host);
   if (salvata === "sempre") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "consentita (sempre)" }); return true; }
   if (salvata === "mai") { scriviRegistro({ host, metodo, invia: conCorpo, esito: "negata (sempre)" }); return false; }

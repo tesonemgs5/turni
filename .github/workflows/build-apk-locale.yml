@@ -43,9 +43,13 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # Nessuna chiave Supabase: la build locale non la conosce nemmeno.
+      # La build locale NON ha il client Supabase (nessun VITE_SUPABASE_*): conosce solo l'indirizzo e la chiave pubblica
+      # per chiamare la funzione «usa_token» (segna un token monouso come usato). Niente altro.
       - name: Crea .env della build locale
-        run: printf 'VITE_APP=locale\n' > .env
+        env:
+          ATT_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          ATT_CHIAVE: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: printf 'VITE_APP=locale\nVITE_ATTIVAZIONE_URL=%s\nVITE_ATTIVAZIONE_CHIAVE=%s\n' "$ATT_URL" "$ATT_CHIAVE" > .env
 
       - name: Prepara keystore e firma
         env:

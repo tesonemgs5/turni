@@ -1,0 +1,31 @@
+name: Stato APK autorizzati Locale
+
+# Elenca gli APK autorizzati creati e dice se il loro token e' ancora disponibile o gia' usato.
+# Il risultato contiene solo numeri casuali e date: nessun nome, nessun contatto.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Tabella dello stato
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRO_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          REGISTRO_CHIAVE: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          gh release download canale-aggiornamenti-locale --pattern registro-apk.json --output registro-apk.json --clobber 2>/dev/null || echo '[]' > registro-apk.json
+          {
+            echo "### APK autorizzati"
+            echo
+            node tool/stato-apk.mjs registro-apk.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,101 @@
+name: APK autorizzato Locale
+
+# Crea una copia dell'APK locale con dentro un TOKEN MONOUSO: chi la installa si attiva da solo, senza scrivere
+# niente. Al primo avvio il token risulta «usato» sul server di verifica: se la copia viene girata ad altri,
+# sul secondo telefono compare «token gia' usato». Nessun ID e nessun contatto da conoscere.
+# Il file si scarica da Actions (artefatto, dura 1 giorno) e lo mandi tu. NB: in un repository pubblico l'artefatto
+# e' scaricabile da chiunque abbia un account GitHub finche' esiste: scaricalo e mandalo subito.
+on:
+  workflow_dispatch:
+    inputs:
+      giorni_attivazione:
+        description: "Durata dell'attivazione dopo il primo uso, in giorni (0 = senza scadenza)"
+        required: true
+        default: "0"
+
+concurrency:
+  group: apk-autorizzato-locale
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # solo per aggiornare registro-apk.json nel canale degli aggiornamenti locali
+
+jobs:
+  crea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --ignore-scripts
+
+      - name: Scarica l'ultimo APK locale pubblicato
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release list --limit 30 --json tagName,createdAt --jq 'map(select(.tagName | startswith("locale-"))) | sort_by(.createdAt) | reverse | .[0].tagName')
+          test -n "$TAG"
+          echo "Base: $TAG"
+          gh release download "$TAG" --pattern turni.apk --output base.apk
+
+      - name: Crea il token monouso
+        id: token
+        env:
+          GIORNI: ${{ inputs.giorni_attivazione }}
+          ATTIVAZIONE_CHIAVE_PRIVATA: ${{ secrets.ATTIVAZIONE_CHIAVE_PRIVATA }}
+        run: |
+          OUT=$(node tool/attiva-locale.mjs --apk "$GIORNI")
+          echo "nonce=$(echo "$OUT" | sed -n 's/^NONCE=//p')" >> "$GITHUB_OUTPUT"
+          echo "::add-mask::$(echo "$OUT" | tail -1)"
+          printf '{"t":"%s"}' "$(echo "$OUT" | tail -1)" > token-attivazione.json
+
+      # Si aggiunge il file del token all'APK e si rifirma con la stessa chiave dell'app (stesso certificato:
+      # l'aggiornamento automatico continua a funzionare).
+      - name: Aggiungi il token all'APK e firma
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KS_B64" | base64 -d > release.jks
+          mkdir -p w/assets/public && cp token-attivazione.json w/assets/public/
+          cp base.apk lavoro.apk
+          zip -q -d lavoro.apk 'META-INF/*' || true
+          (cd w && zip -q ../lavoro.apk assets/public/token-attivazione.json)
+          "$BT/zipalign" -f -p 4 lavoro.apk allineato.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS --out autorizzato.apk allineato.apk
+          "$BT/apksigner" verify --print-certs autorizzato.apk | head -3
+          "$BT/aapt2" dump badging autorizzato.apk | grep -q "package: name='com.turni.locale'"
+          unzip -l autorizzato.apk | grep -q 'assets/public/token-attivazione.json'
+          rm -f release.jks token-attivazione.json
+          cp autorizzato.apk "turni-locale-${{ github.run_number }}.apk"
+
+      - name: Registra l'APK (numero, token, data)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NONCE: ${{ steps.token.outputs.nonce }}
+          GIORNI: ${{ inputs.giorni_attivazione }}
+          NUMERO: ${{ github.run_number }}
+        run: |
+          gh release download canale-aggiornamenti-locale --pattern registro-apk.json --output registro-apk.json --clobber 2>/dev/null || echo '[]' > registro-apk.json
+          node -e 'const f=require("fs");const r=JSON.parse(f.readFileSync("registro-apk.json","utf8"));r.push({n:Number(process.env.NUMERO),nonce:process.env.NONCE,creato:new Date().toISOString(),giorni:Number(process.env.GIORNI)||0});f.writeFileSync("registro-apk.json",JSON.stringify(r,null,1))'
+          gh release upload canale-aggiornamenti-locale registro-apk.json --clobber
+          {
+            echo "### APK autorizzato n. ${{ github.run_number }}"
+            echo
+            echo "Token \`${NONCE:0:8}\` · attivazione: $( [ "$GIORNI" = "0" ] && echo "senza scadenza" || echo "$GIORNI giorni" ) · stato: **disponibile**"
+            echo
+            echo "Scarica l'artefatto qui sotto e mandalo alla persona. Per vedere se è stato usato: workflow «Stato APK autorizzati Locale»."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: turni-locale-autorizzato-${{ github.run_number }}
+          path: turni-locale-${{ github.run_number }}.apk
+          if-no-files-found: error
+          retention-days: 1

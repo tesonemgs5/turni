@@ -126,9 +126,10 @@ test("PALETTO: le sole connessioni in silenzio sono la lettura delle release del
   ]);
 });
 
-test("PALETTO: la build locale non contiene chiavi Supabase e viene costruita come app locale", () => {
+test("PALETTO: la build locale NON ha il client Supabase: solo l'indirizzo del server di verifica dei token", () => {
   const w = leggi(".github/workflows/build-apk-locale.yml");
-  assert.doesNotMatch(w, /SUPABASE_URL|SUPABASE_ANON_KEY/);
+  assert.doesNotMatch(w, /VITE_SUPABASE_URL=|VITE_SUPABASE_ANON_KEY=/);       // il client Supabase dell'app non viene configurato
+  assert.match(w, /VITE_ATTIVAZIONE_URL=%s\\nVITE_ATTIVAZIONE_CHIAVE=%s/);
   assert.match(w, /VITE_APP=locale/);
   assert.match(w, /com\.turni\.locale/);
 });
@@ -178,4 +179,30 @@ test("PUBBLICO: il workflow firma l'APK con un'attestazione e segnala nelle novi
 test("README: descrive Turni Locale e rimanda ai documenti pubblici", () => {
   const r = leggi("README.md");
   for (const parte of ["Turni Locale", "PRIVACY-LOCALE.md", "INFORMATIVA-PRIVACY-LOCALE.md", "password-attivazione-locale.yml", "Solo manuale"]) assert.ok(r.includes(parte), "README senza: " + parte);
+});
+
+test("TOKEN: l'unica richiesta con dati consentita in silenzio e' la chiamata usa_token al server di verifica", () => conLocation(() => {
+  const reg = "https://x.supabase.co";
+  assert.equal(classificaRichiesta(reg + "/rest/v1/rpc/usa_token", "POST", true, reg), "nota");
+  assert.equal(classificaRichiesta(reg + "/rest/v1/rpc/altra_funzione", "POST", true, reg), "da_chiedere");
+  assert.equal(classificaRichiesta(reg + "/rest/v1/token_usati", "POST", true, reg), "da_chiedere");
+  assert.equal(classificaRichiesta(reg + "/rest/v1/rpc/usa_token", "GET", false, reg), "da_chiedere");
+  assert.equal(classificaRichiesta("https://altro.example/rest/v1/rpc/usa_token", "POST", true, reg), "da_chiedere");
+  assert.equal(classificaRichiesta(reg + "/rest/v1/rpc/usa_token", "POST", true, ""), "da_chiedere"); // senza server configurato
+}));
+
+test("TOKEN: i workflow dell'APK autorizzato e dello stato esistono e non espongono il token", () => {
+  const w = leggi(".github/workflows/apk-autorizzato-locale.yml");
+  assert.match(w, /attiva-locale\.mjs --apk/);
+  assert.match(w, /::add-mask::/);
+  assert.match(w, /retention-days: 1/);
+  assert.match(w, /apksigner/);
+  assert.match(w, /token-attivazione\.json/);
+  assert.match(leggi(".github/workflows/stato-apk-locale.yml"), /stato-apk\.mjs/);
+});
+
+test("TOKEN: l'app usa il token incorporato e lo segna come usato prima di attivarsi", () => {
+  const ui = leggi("src/62-attivazione-ui.jsx");
+  assert.match(ui, /token-attivazione\.json/);
+  assert.ok(ui.indexOf("segnaTokenUsato") < ui.indexOf("CHIAVE_ATTIVAZIONE_SALVATA, { nonce"), "il server va interrogato prima di salvare l'attivazione");
 });

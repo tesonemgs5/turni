@@ -1,18 +1,18 @@
 // ═══════════════════════════════════════════════════════════════
 // 61-attivazione.js — Attivazione di «Turni Locale» con una PASSWORD MONOUSO.
 //
-// L'APK da solo non funziona: chiede una password. La password la genera solo chi ha la chiave privata
-// (segreto ATTIVAZIONE_CHIAVE_PRIVATA del repository, mai nell'app) ed e' una firma digitale (Ed25519) di:
-//   «finestra di validita' + durata dell'attivazione + numero casuale».
-// Nessun ID da scambiare, nessun server, nessun registro, niente da cancellare:
-//  - MONOUSO: la password vale solo per pochi minuti (la «finestra») e una volta usata l'app la ricorda
-//    come usata. Passata la finestra non funziona piu' su nessun telefono.
-//  - NON CONDIVISIBILE: alla prima attivazione l'app si lega a QUEL telefono (impronta del telefono salvata
-//    sull'app). Un APK o dei dati copiati su un altro telefono non partono; per un altro telefono serve
-//    un'altra password, che puoi dare solo tu.
-//  - GDPR: dall'app non parte niente e a te non arriva niente. L'impronta del telefono resta sul telefono.
-// Limiti onesti: e' un controllo offline. Chi smonta e modifica l'APK puo' aggirarlo; chi cambia l'orologio
-// del telefono puo' allungare la finestra della password.
+// Ogni APK autorizzato porta con se' un TOKEN MONOUSO (file token-attivazione.json dentro l'APK); in alternativa
+// si puo' scrivere a mano una password equivalente. Il token e' una firma digitale (Ed25519) generata solo da chi ha
+// la chiave privata (segreto ATTIVAZIONE_CHIAVE_PRIVATA del repository, mai nell'app) di:
+//   «finestra di validita' (0 = nessuna) + durata dell'attivazione + numero casuale».
+//  - MONOUSO: alla prima attivazione l'app segna il numero casuale come USATO nell'elenco online dei token
+//    (funzione usa_token, vedi 59-privacy-locale.js). Un secondo tentativo, su qualunque telefono, risponde
+//    «token gia' usato». Dopo l'attivazione il controllo si spegne e l'app non contatta piu' il server.
+//  - NON CONDIVISIBILE: l'attivazione si lega a QUEL telefono (impronta salvata sull'app): dati copiati
+//    su un altro telefono non partono, e l'APK copiato ha il token gia' usato.
+//  - GDPR: al server arriva SOLO il numero casuale del token (nessun ID di telefono, nome o contatto).
+//    L'impronta del telefono resta sul telefono. L'elenco contiene solo numeri casuali e date.
+// Limiti onesti: e' un controllo; chi smonta e modifica l'APK puo' aggirarlo.
 // ═══════════════════════════════════════════════════════════════
 import nacl from "tweetnacl";
 
@@ -55,7 +55,8 @@ export function verificaPassword(password, oraMs, usate = [], chiavePubblica = C
   try { ok = nacl.sign.detached.verify(enc.encode(messaggioPassword(fineMin, giorni, nonce)), firma, daBase64(chiavePubblica)); } catch { ok = false; }
   if (!ok) return { valido: false, motivo: "firma", nonce, giorni };
   if (usate.includes(nonce)) return { valido: false, motivo: "gia_usata", nonce, giorni };
-  if (Math.floor(oraMs / 60000) > Number(fineMin)) return { valido: false, motivo: "finestra_scaduta", nonce, giorni };
+  // fineMin = 0 significa «nessuna finestra» (token incorporato nell'APK: vale finche' non viene usato).
+  if (Number(fineMin) > 0 && Math.floor(oraMs / 60000) > Number(fineMin)) return { valido: false, motivo: "finestra_scaduta", nonce, giorni };
   return { valido: true, motivo: "ok", nonce, giorni };
 }
 
@@ -75,4 +76,20 @@ export function statoAttivazione(record, idCorrente, oggi) {
   if (record.id !== idCorrente) return { attivo: false, motivo: "altro_telefono", scade: record.scade };
   if (record.scade && record.scade !== "0" && String(oggi) > record.scade) return { attivo: false, motivo: "scaduta", scade: record.scade };
   return { attivo: true, motivo: "ok", scade: record.scade };
+}
+
+// Segna il token come usato sul server di verifica. registro = { url, chiave }.
+// ritorna "nuovo" (primo uso: via libera) | "gia_usato" | "errore" (server non raggiungibile o risposta strana).
+export async function segnaTokenUsato(nonce, registro, fetchFn = globalThis.fetch) {
+  if (!registro || !registro.url || !registro.chiave) return "errore";
+  try {
+    const r = await fetchFn(`${registro.url}/rest/v1/rpc/usa_token`, {
+      method: "POST",
+      headers: { apikey: registro.chiave, Authorization: `Bearer ${registro.chiave}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_nonce: nonce }),
+    });
+    if (!r.ok) return "errore";
+    const v = await r.json();
+    return v === true ? "nuovo" : v === false ? "gia_usato" : "errore";
+  } catch { return "errore"; }
 }

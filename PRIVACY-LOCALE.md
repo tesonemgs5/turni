@@ -28,14 +28,13 @@ Chi sviluppa l'app può sempre pubblicare una versione diversa. Le protezioni qu
 silenzio**: ogni modifica lascia una traccia nel repository pubblico, cambia l'impronta, compare nelle novità e fa apparire
 l'avviso rosso sul telefono.
 
-## Attivazione su autorizzazione (password monouso)
-- L'APK da solo **non funziona**: all'avvio chiede una password.
-- La password è una **firma digitale** di «finestra di validità + durata dell'attivazione + numero casuale», generata solo da chi ha
-  la chiave privata (segreto del repository, mai nel codice). L'app la controlla offline con la chiave pubblica.
-- **Monouso:** vale pochi minuti e una volta usata l'app la ricorda come usata; passata la finestra non funziona più su nessun telefono.
-- **Non condivisibile:** alla prima attivazione l'app si lega a quel telefono. Un APK o dei dati copiati su un altro telefono non partono.
-- **Nessun dato:** niente ID da scambiare, niente server, niente registro. Dall'app non parte nulla.
-- Limiti: è un controllo offline; chi smonta e modifica l'APK può aggirarlo, e chi cambia l'orologio può allungare la finestra.
+## Attivazione su autorizzazione (APK monouso)
+- Ogni APK autorizzato porta dentro un **token monouso** (firma digitale generata solo da chi ha la chiave privata, segreto del repository).
+- Alla prima apertura l'app lo segna come **usato** sul server di verifica: al server arriva **solo il numero casuale** del token
+  (nessun ID del telefono, nome o contatto; l'elenco contiene solo numeri casuali e date). Su un secondo telefono: «token già usato».
+- Dopo l'attivazione l'app si lega a quel telefono e **non contatta più il server**.
+- Chi non ha un APK autorizzato può usare una **password monouso** equivalente (stesso controllo, valida pochi minuti).
+- Limiti: chi smonta e modifica l'APK può aggirare il controllo; se il server di verifica non è raggiungibile l'attivazione non parte (si riprova).
 
 ## Contatto
 Per domande sulla privacy: infoesuggerimenti@gmail.com. Il testo che vede l'utente è in [`INFORMATIVA-PRIVACY-LOCALE.md`](INFORMATIVA-PRIVACY-LOCALE.md).

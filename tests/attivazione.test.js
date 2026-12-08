@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { idDispositivo, verificaPassword, messaggioPassword, statoAttivazione, scadenzaAttivazione, CHIAVE_PUBBLICA_ATTIVAZIONE } from "../src/61-attivazione.js";
+import { idDispositivo, verificaPassword, messaggioPassword, statoAttivazione, scadenzaAttivazione, segnaTokenUsato, CHIAVE_PUBBLICA_ATTIVAZIONE } from "../src/61-attivazione.js";
+import { generaTokenApk } from "../tool/attiva-locale.mjs";
+import { tabellaStato } from "../tool/stato-apk.mjs";
 
 // Chiavi di prova (NON quelle vere): la chiave privata vera non e' in nessun file.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -92,4 +94,40 @@ test("SICUREZZA: nessuna chiave privata nel repository; l'app locale e' bloccata
   }
   assert.match(readFileSync(radice + "src/09-main.jsx", "utf-8"), /<GateAttivazione>/);
   assert.match(readFileSync(radice + ".github/workflows/password-attivazione-locale.yml", "utf-8"), /secrets\.ATTIVAZIONE_CHIAVE_PRIVATA/);
+});
+
+test("token dell'APK: finestra 0 = nessuna scadenza di tempo, vale finche' non e' usato", () => {
+  const t = crea(0, 0, "1111222233334444");
+  assert.equal(verificaPassword(t, ORA, [], pubProva).valido, true);
+  assert.equal(verificaPassword(t, ORA + 400 * 86400000, [], pubProva).valido, true);   // anche un anno dopo
+  assert.equal(verificaPassword(t, ORA, ["1111222233334444"], pubProva).motivo, "gia_usata");
+});
+
+test("server di verifica: primo uso = nuovo; secondo = gia' usato; guasti = errore", async () => {
+  const reg = { url: "https://x.example", chiave: "k" };
+  const chiamate = [];
+  const finto = (risposta) => async (url, init) => { chiamate.push({ url, init }); return risposta; };
+  assert.equal(await segnaTokenUsato(NONCE, reg, finto({ ok: true, json: async () => true })), "nuovo");
+  assert.equal(await segnaTokenUsato(NONCE, reg, finto({ ok: true, json: async () => false })), "gia_usato");
+  assert.equal(await segnaTokenUsato(NONCE, reg, finto({ ok: false, json: async () => true })), "errore");
+  assert.equal(await segnaTokenUsato(NONCE, reg, finto({ ok: true, json: async () => "boh" })), "errore");
+  assert.equal(await segnaTokenUsato(NONCE, reg, async () => { throw new Error("rete"); }), "errore");
+  assert.equal(await segnaTokenUsato(NONCE, null), "errore");
+  // al server arriva SOLO il numero casuale
+  assert.equal(chiamate[0].url, "https://x.example/rest/v1/rpc/usa_token");
+  assert.equal(chiamate[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(chiamate[0].init.body), { p_nonce: NONCE });
+});
+
+test("token APK: con una chiave diversa da quella dell'app non si puo' generare", () => {
+  const altra = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" });
+  assert.throws(() => generaTokenApk(altra, 0), /non corrisponde/);
+});
+
+test("tabella APK autorizzati: disponibile / usato", () => {
+  const registro = [{ n: 7, nonce: "aaaaaaaaaaaaaaaa", creato: "2026-12-07T10:00:00Z", giorni: 0 }, { n: 8, nonce: "bbbbbbbbbbbbbbbb", creato: "2026-12-07T11:30:00Z", giorni: 30 }];
+  const t = tabellaStato(registro, [{ nonce: "bbbbbbbbbbbbbbbb", usato_il: "2026-12-07T12:15:00+00:00" }]);
+  assert.match(t, /\| 7 \| `aaaaaaaa` .* senza scadenza \| disponibile \|/);
+  assert.match(t, /\| 8 \| `bbbbbbbb` .* 30 giorni \| \*\*usato\*\* il 2026-12-07 12:15 \|/);
+  assert.match(tabellaStato([], []), /nessun APK creato/);
 });
