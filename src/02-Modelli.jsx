@@ -2995,7 +2995,7 @@ export default function VistaModelli({ C }){
                 visibileAncheIn:e.visibileAncheIn||[], visibileAncheInOrig:e.visibileAncheIn||[] });
             }}
             style={{background:e.color,borderRadius:10,padding:"10px 12px",marginBottom:8,cursor:"pointer",
-              display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+              display:"flex",flexWrap:"wrap",justifyContent:"space-between",alignItems:"flex-start"}}>
             {(()=>{
               const cardTextColor=getContrastTextColor(e.color);
               const cardSubColor=cardTextColor==="#ffffff"?"rgba(255,255,255,0.85)":"rgba(15,23,42,0.75)";
@@ -3086,7 +3086,6 @@ export default function VistaModelli({ C }){
               {e.note&&<div style={{color:cardSubColor,fontSize:13,marginTop:3,fontStyle:"italic"}}>
                 {e.note}
               </div>}
-              {haDocumenti(e.id)&&<DocumentiScheda T={T} eventId={e.id} colore={cardTextColor} coloreSub={cardSubColor}/>}
               {(()=>{
                 // Collegamento Piano Incentivante ↔ RC PI: calcolo dinamico
                 // (mai salvato, sempre coerente con lo stato attuale del
@@ -3174,6 +3173,7 @@ export default function VistaModelli({ C }){
               style={{background:cardTextColor==="#ffffff"?"rgba(0,0,0,0.2)":"rgba(255,255,255,0.35)",border:"none",borderRadius:6,
                 color:cardTextColor,width:26,height:26,cursor:"pointer",fontSize:14,marginLeft:4,flexShrink:0,
                 display:soloConsultazione?"none":undefined}}>×</button>
+              {haDocumenti(e.id)&&<div style={{flexBasis:"100%",minWidth:0}}><DocumentiScheda T={T} eventId={e.id} colore={cardTextColor} coloreSub={cardSubColor}/></div>}
               </>
               );
             })()}

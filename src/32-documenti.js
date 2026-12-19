@@ -248,12 +248,15 @@ export async function eliminaDocumento(id) {
 
 // Cambia la scadenza di un documento: stesso calcolo di quando lo si allega
 // (data dell'evento + periodo). Toglie la vecchia scadenza a 24 ore, se c'era.
+// Con periodo null il documento non si cancella mai (senzaScadenza).
 export function cambiaScadenzaDocumento(id, periodo) {
   const d = leggi().find((x) => x.id === id);
-  if (!d || !periodoValido(periodo)) return { ok: false };
+  if (!d) return { ok: false };
+  if (periodo !== null && !periodoValido(periodo)) return { ok: false };
   scrivi(leggi().map((x) => {
     if (x.id !== id) return x;
-    const { scadeMs, ...resto } = x;
+    const { scadeMs, scade, senzaScadenza, ...resto } = x;
+    if (periodo === null) return { ...resto, senzaScadenza: true };
     return { ...resto, ...scadenzaDocumento(periodo, x.dateKey) };
   }));
   return { ok: true };

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   documentiEvento, aggiungiDocumento, eliminaDocumento, inviaDocumento, apriDocumento,
   anteprimaDocumento, sottoscrivi, leggiPeriodi, salvaPeriodi, nuovoIdPeriodo, periodoIniziale,
-  testoPeriodo, UNITA_PERIODO, MAX_NUMERO_PERIODO, cambiaScadenzaDocumento,
+  testoPeriodo, UNITA_PERIODO, MAX_NUMERO_PERIODO, cambiaScadenzaDocumento, scadenzaPeriodo,
 } from "./32-documenti";
 import { ConfermaEliminazione } from "./05-Comuni";
 
@@ -101,12 +101,19 @@ export function SelettoreDurata({ T, accent, valore, onCambia }) {
 
 // "scade il 25/11/2026" oppure, per i documenti da 24 ore, "scade il 25/11/2026 alle 10:30".
 function testoScadenza(d) {
+  if (d.senzaScadenza) return "non si cancella mai";
   if (d.scadeMs) {
     const x = new Date(d.scadeMs);
     const p = (n) => String(n).padStart(2, "0");
     return `scade il ${p(x.getDate())}/${p(x.getMonth() + 1)}/${x.getFullYear()} alle ${p(x.getHours())}:${p(x.getMinutes())}`;
   }
   return d.scade ? `scade il ${dataIt(d.scade)}` : "";
+}
+
+// "Con «1 giorno» scadrà il 19/12/2026" (data dell'evento + periodo scelto).
+function valoreNuova(d, periodo) {
+  const iso = scadenzaPeriodo(d.dateKey, periodo.n, periodo.unita);
+  return iso ? `Con «${testoPeriodo(periodo)}» scadrà il ${dataIt(iso)}` : "";
 }
 
 // Sezione "Documenti" del form evento.
@@ -283,12 +290,22 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
               background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
               padding: 8, marginTop: 4,
             }}>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 2 }}>
+                Scadenza attuale: {d.senzaScadenza ? "non si cancella mai" : (testoScadenza(d).replace("scade il ", "") || "—")}
+              </div>
+              <div style={{ fontSize: 13, color: T.sub, marginBottom: 8 }}>
+                {valoreNuova(d, periodo)}
+              </div>
               <SelettoreDurata T={T} accent={T.accent || colore} valore={periodo} onCambia={setPeriodo} />
               <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                 <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, periodo); setScadenzaId(null); }} style={{
                   flex: 1, background: T.accent || colore, color: "#fff", border: "none", borderRadius: 8,
                   padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
                 }}>Applica «{testoPeriodo(periodo)}»</button>
+                <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, null); setScadenzaId(null); }} style={{
+                  background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
+                }}>♾️ Mai</button>
                 <button type="button" onClick={() => setScadenzaId(null)} style={{
                   background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
                   padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
