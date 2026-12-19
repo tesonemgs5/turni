@@ -116,6 +116,35 @@ function valoreNuova(d, periodo) {
   return iso ? `Con «${testoPeriodo(periodo)}» scadrà il ${dataIt(iso)}` : "";
 }
 
+// Pannello bianco per cambiare la scadenza di UN documento: parte dal suo periodo, mostra la
+// scadenza attuale e quella nuova. Usato sia nella scheda dell'evento sia nella sezione Documenti.
+function PannelloScadenza({ T, colore, d, onChiudi }) {
+  const [periodo, setPeriodo] = useState(() => periodoDocumento(d) || periodoIniziale());
+  const accent = T.accent || colore;
+  const pulsante = {
+    background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+    padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
+  };
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{
+      background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+      padding: 8, marginTop: 4,
+    }}>
+      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 2 }}>
+        Scadenza attuale: {d.senzaScadenza ? "non si cancella mai" : (testoScadenza(d).replace("scade il ", "") || "—")}
+      </div>
+      <div style={{ fontSize: 13, color: T.sub, marginBottom: 8 }}>{valoreNuova(d, periodo)}</div>
+      <SelettoreDurata T={T} accent={accent} valore={periodo} onCambia={setPeriodo} />
+      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+        <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, periodo); onChiudi(); }}
+          style={{ ...pulsante, flex: 1, background: accent, color: "#fff", border: "none" }}>Applica «{testoPeriodo(periodo)}»</button>
+        <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, null); onChiudi(); }} style={pulsante}>♾️ Mai</button>
+        <button type="button" onClick={onChiudi} style={pulsante}>Annulla</button>
+      </div>
+    </div>
+  );
+}
+
 // Sezione "Documenti" del form evento.
 //  - eventId: id dell'evento (esistente o riservato per un evento nuovo)
 //  - prenotaId: crea e ritorna un id riservato quando l'evento non e' ancora salvato
@@ -126,6 +155,7 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
   const [errore, setErrore] = useState("");
   const [anteprima, setAnteprima] = useState(null);
   const [daEliminare, setDaEliminare] = useState(null);
+  const [scadenzaId, setScadenzaId] = useState(null); // documento di cui si sta cambiando la scadenza
   const [inAttesa, setInAttesa] = useState(null); // file scelti, in attesa del periodo
   const [periodiFile, setPeriodiFile] = useState([]); // un periodo per ogni file scelto
   const docs = documentiEvento(eventId);
@@ -183,20 +213,29 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
         📎 <b style={{ color: T.text }}>Documenti</b> (copia promemoria: a ogni allegato scegli per quanto tenerlo dopo il giorno dell'evento)
       </div>
       {docs.map((d) => (
-        <div key={d.id} style={{
-          display: "flex", alignItems: "center", gap: 6, background: T.s2,
-          border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 8px", marginBottom: 6,
-        }}>
-          <div onClick={() => apri(d)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: T.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {d.nome}
+        <div key={d.id} style={{ marginBottom: 6, minWidth: 0 }}>
+          <div style={{
+            display: "flex", alignItems: "center", gap: 6, background: T.s2,
+            border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 6px",
+          }}>
+            <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
+              onClick={() => setScadenzaId(scadenzaId === d.id ? null : d.id)} style={{
+              background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+              padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
+            }}>🕐</button>
+            <div onClick={() => apri(d)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: T.text, overflow: "hidden", wordBreak: "break-word",
+                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                {d.nome}
+              </div>
+              <div style={{ fontSize: 10, color: T.sub }}>
+                {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
+              </div>
             </div>
-            <div style={{ fontSize: 10, color: T.sub }}>
-              {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
-            </div>
+            <button type="button" disabled={lavoro} onClick={() => invia(d.id)} style={bottone}>✉️ Invia</button>
+            <button type="button" disabled={lavoro} onClick={() => setDaEliminare(d)} style={bottone}>🗑️</button>
           </div>
-          <button type="button" disabled={lavoro} onClick={() => invia(d.id)} style={bottone}>✉️ Invia</button>
-          <button type="button" disabled={lavoro} onClick={() => setDaEliminare(d)} style={bottone}>🗑️</button>
+          {scadenzaId === d.id && <PannelloScadenza T={T} colore={T.text} d={d} onChiudi={() => setScadenzaId(null)} />}
         </div>
       ))}
       <input ref={inputRef} type="file" multiple style={{ display: "none" }} onChange={scelti} />
@@ -256,7 +295,6 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
   const [errore, setErrore] = useState("");
   const [anteprima, setAnteprima] = useState(null);
   const [scadenzaId, setScadenzaId] = useState(null); // documento di cui si sta cambiando la scadenza
-  const [periodo, setPeriodo] = useState(() => periodoIniziale());
   const docs = documentiEvento(eventId);
   if (docs.length === 0) return null;
 
@@ -281,7 +319,7 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
             borderRadius: 8, padding: "5px 6px", minWidth: 0, cursor: "pointer",
           }}>
             <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
-              onClick={(e) => { e.stopPropagation(); setPeriodo(periodoDocumento(d) || periodoIniziale()); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
+              onClick={(e) => { e.stopPropagation(); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
               background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
@@ -295,34 +333,7 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
               </div>
             </div>
           </div>
-          {scadenzaId === d.id && (
-            <div onClick={(e) => e.stopPropagation()} style={{
-              background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
-              padding: 8, marginTop: 4,
-            }}>
-              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 2 }}>
-                Scadenza attuale: {d.senzaScadenza ? "non si cancella mai" : (testoScadenza(d).replace("scade il ", "") || "—")}
-              </div>
-              <div style={{ fontSize: 13, color: T.sub, marginBottom: 8 }}>
-                {valoreNuova(d, periodo)}
-              </div>
-              <SelettoreDurata T={T} accent={T.accent || colore} valore={periodo} onCambia={setPeriodo} />
-              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, periodo); setScadenzaId(null); }} style={{
-                  flex: 1, background: T.accent || colore, color: "#fff", border: "none", borderRadius: 8,
-                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
-                }}>Applica «{testoPeriodo(periodo)}»</button>
-                <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, null); setScadenzaId(null); }} style={{
-                  background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
-                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
-                }}>♾️ Mai</button>
-                <button type="button" onClick={() => setScadenzaId(null)} style={{
-                  background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
-                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
-                }}>Annulla</button>
-              </div>
-            </div>
-          )}
+          {scadenzaId === d.id && <PannelloScadenza T={T} colore={colore} d={d} onChiudi={() => setScadenzaId(null)} />}
         </div>
       ))}
       {errore && <div style={{ fontSize: 12, color: "#fecaca", fontWeight: 700 }}>{errore}</div>}
