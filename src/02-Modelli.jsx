@@ -3619,7 +3619,28 @@ export default function VistaModelli({ C }){
         return ritardoEntrata+anticipoUscita;
       }
       const minMenoRec = calcMinMenoRec();
-      const durMenoRec = minMenoRec>0 ? Math.floor(minMenoRec/60)+"h"+(minMenoRec%60>0?minMenoRec%60+"m":"") : "";
+      const minInHHMM = (m)=>{ m=((m%1440)+1440)%1440; return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"); };
+      const durMenoRecHHMM = minMenoRec>0 ? minInHHMM(minMenoRec) : "";
+      // Si puo' scrivere anche la durata totale (HH:MM): entrata/uscita effettiva si ricalcolano.
+      // Solo uscita compilata -> si sposta l'uscita; entrata+uscita -> si tiene l'entrata e si
+      // adegua l'uscita; altrimenti tutto il tempo va sull'entrata.
+      function applicaDurataMenoRec(v){
+        if(!/^\d{2}:\d{2}$/.test(v||"")) return;
+        const tot = oraInMinuti(v); if(tot===null) return;
+        const tInBase = form.tIn||"", tOutBase = form.tOut||calcFine6h15(form.tIn)||calcFine6h30(form.tIn)||"";
+        const mIn1=oraInMinuti(tInBase), mOut1=oraInMinuti(tOutBase);
+        if(mIn1===null||mOut1===null) return;
+        const haIn=!!form.protMenoRecIn, haOut=!!form.protMenoRecOut;
+        const mIn2=oraInMinuti(form.protMenoRecIn||"");
+        let ritardo=0; if(mIn2!==null){ let d=mIn2-mIn1; if(d<0) d+=24*60; ritardo=d; }
+        let nIn="", nOut="";
+        if(tot>0){
+          if(haOut && !haIn){ nOut=minInHHMM(mOut1-tot); }
+          else if(haOut && haIn && ritardo>0 && ritardo<=tot){ nIn=form.protMenoRecIn; if(tot-ritardo>0) nOut=minInHHMM(mOut1-(tot-ritardo)); }
+          else { nIn=minInHHMM(mIn1+tot); }
+        }
+        setForm(f=>({...f,protMenoRecIn:nIn,protMenoRecOut:nOut}));
+      }
       // Da quali giorni viene scalato il consumo: credito delle PROTRAZIONI A RECUPERO,
       // dal giorno piu' vecchio (FIFO). Se non basta, resta "non scalato" (in rosso).
       const sezioneScalo = (()=>{
@@ -3725,9 +3746,12 @@ export default function VistaModelli({ C }){
                 style={{width:"100%",background:T.surface,border:"1.5px solid #dc2626",
                   borderRadius:8,padding:"5px 6px",color:T.text,fontSize:12,outline:"none",boxSizing:"border-box"}}/>
             </div>
-            <div style={{background:T.surface,border:"1.5px solid #dc2626",borderRadius:8,
-              padding:"5px 8px",minWidth:56,textAlign:"center",alignSelf:"flex-end"}}>
-              <div style={{fontSize:12,fontWeight:900,color:"#dc2626"}}>{durMenoRec?"-"+durMenoRec:"—"}</div>
+            <div style={{width:72}}>
+              <div style={{fontSize:9,color:T.sub,marginBottom:3}}>Durata HH:MM</div>
+              <SmartTimeInput value={durMenoRecHHMM} onChange={applicaDurataMenoRec}
+                style={{width:"100%",background:T.surface,border:"1.5px solid #dc2626",
+                  borderRadius:8,padding:"5px 6px",color:"#dc2626",fontSize:12,fontWeight:900,
+                  outline:"none",boxSizing:"border-box",textAlign:"center"}}/>
             </div>
           </div>
           {sezioneScalo}
