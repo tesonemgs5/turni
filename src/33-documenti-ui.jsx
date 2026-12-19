@@ -281,7 +281,7 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
             borderRadius: 8, padding: "5px 6px", minWidth: 0, cursor: "pointer",
           }}>
             <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
-              onClick={(e) => { e.stopPropagation(); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
+              onClick={(e) => { e.stopPropagation(); setPeriodo(periodoIniziale()); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
               background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
