@@ -81,9 +81,9 @@ test("scadenzaPeriodo: giorni, settimane, mesi e anni dopo la data dell'evento",
 });
 
 test("scadenzaDocumento: senza periodo valido sono 4 mesi dopo l'evento", () => {
-  assert.deepEqual(scadenzaDocumento(null, "2026-11-14"), { scade: "2027-03-14" });
-  assert.deepEqual(scadenzaDocumento({ n: 1, unita: "giorno" }, "2026-11-14"), { scade: "2026-11-15" });
-  assert.deepEqual(scadenzaDocumento({ n: 0, unita: "giorno" }, "2026-11-14"), { scade: "2026-11-14" });
+  assert.deepEqual(scadenzaDocumento(null, "2026-11-14"), { scade: "2027-03-14", periodo: { n: 4, unita: "mese" } });
+  assert.deepEqual(scadenzaDocumento({ n: 1, unita: "giorno" }, "2026-11-14"), { scade: "2026-11-15", periodo: { n: 1, unita: "giorno" } });
+  assert.deepEqual(scadenzaDocumento({ n: 0, unita: "giorno" }, "2026-11-14"), { scade: "2026-11-14", periodo: { n: 0, unita: "giorno" } });
 });
 
 test("periodo 0: resta fino alle 23.59 del giorno dell'evento, sparisce alle 00.00 dopo", () => {
