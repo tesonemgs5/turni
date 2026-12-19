@@ -3188,8 +3188,8 @@ export default function VistaModelli({ C }){
             onAnnulla={()=>setConfermaEliminaEvento(null)}/>
         )}
         {!form&&dayKey&&documentiEvento(idGiorno(dayKey)).length>0&&(
-          <div style={{marginTop:8,background:T.s2,borderRadius:12,padding:14}}>
-            <SezioneDocumenti T={T} accent={accent} eventId={idGiorno(dayKey)} dateKey={dayKey} prenotaId={()=>idGiorno(dayKey)}/>
+          <div style={{marginTop:8,background:T.s2,borderRadius:12,padding:6}}>
+            <SezioneDocumenti T={T} accent={accent} eventId={idGiorno(dayKey)} dateKey={dayKey} prenotaId={()=>idGiorno(dayKey)} senzaAzioni/>
           </div>
         )}
         {form&&(

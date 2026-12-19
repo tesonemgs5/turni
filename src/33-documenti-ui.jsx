@@ -148,7 +148,7 @@ function PannelloScadenza({ T, colore, d, onChiudi }) {
 // Sezione "Documenti" del form evento.
 //  - eventId: id dell'evento (esistente o riservato per un evento nuovo)
 //  - prenotaId: crea e ritorna un id riservato quando l'evento non e' ancora salvato
-export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
+export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId, senzaAzioni }) {
   useDocumentiVersione();
   const inputRef = useRef(null);
   const [lavoro, setLavoro] = useState(false);
@@ -215,25 +215,25 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
       {docs.map((d) => (
         <div key={d.id} style={{ marginBottom: 6, minWidth: 0 }}>
           <div style={{
-            display: "flex", alignItems: "center", gap: 6, background: T.s2,
-            border: `1px solid ${T.border}`, borderRadius: 8, padding: "5px 6px",
+            display: "flex", alignItems: "center", gap: 6, background: senzaAzioni ? T.surface : T.s2,
+            border: senzaAzioni ? "none" : `1px solid ${T.border}`, borderRadius: 8, padding: "5px 6px",
           }}>
             <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
               onClick={() => setScadenzaId(scadenzaId === d.id ? null : d.id)} style={{
-              background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+              background: senzaAzioni ? T.s2 : T.surface, color: T.text, border: senzaAzioni ? "none" : `1px solid ${T.border}`, borderRadius: 8,
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
             <div onClick={() => apri(d)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: T.text, overflow: "hidden", wordBreak: "break-word",
+              <div style={{ fontSize: senzaAzioni ? 14 : 13, fontWeight: senzaAzioni ? 800 : 700, color: T.text, overflow: "hidden", wordBreak: "break-word",
                 display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
                 {d.nome}
               </div>
-              <div style={{ fontSize: 10, color: T.sub }}>
+              <div style={{ fontSize: senzaAzioni ? 12 : 10, color: T.sub }}>
                 {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
               </div>
             </div>
-            <button type="button" disabled={lavoro} onClick={() => invia(d.id)} style={bottone}>✉️ Invia</button>
-            <button type="button" disabled={lavoro} onClick={() => setDaEliminare(d)} style={bottone}>🗑️</button>
+            {!senzaAzioni && <button type="button" disabled={lavoro} onClick={() => invia(d.id)} style={bottone}>✉️ Invia</button>}
+            {!senzaAzioni && <button type="button" disabled={lavoro} onClick={() => setDaEliminare(d)} style={bottone}>🗑️</button>}
           </div>
           {scadenzaId === d.id && <PannelloScadenza T={T} colore={T.text} d={d} onChiudi={() => setScadenzaId(null)} />}
         </div>
