@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   documentiEvento, aggiungiDocumento, eliminaDocumento, inviaDocumento, apriDocumento,
   anteprimaDocumento, sottoscrivi, leggiPeriodi, salvaPeriodi, nuovoIdPeriodo, periodoIniziale,
-  testoPeriodo, UNITA_PERIODO, MAX_NUMERO_PERIODO,
+  testoPeriodo, UNITA_PERIODO, MAX_NUMERO_PERIODO, cambiaScadenzaDocumento,
 } from "./32-documenti";
 import { ConfermaEliminazione } from "./05-Comuni";
 
@@ -230,14 +230,16 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
 }
 
 // Riga degli allegati dentro la scheda di un evento (vista del giorno): per ogni documento
-// titolo, dimensione, scadenza e pulsante "Apri". Le immagini si aprono a schermo intero,
-// gli altri file con la condivisione del telefono.
+// titolo, dimensione, scadenza e icona orologio per cambiare la scadenza. Toccando la riga
+// il documento si apre: le immagini a schermo intero, gli altri file con la condivisione del telefono.
 //  - colore / coloreSub: colori del testo della scheda (cambiano col colore dell'evento)
 export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
   useDocumentiVersione();
   const [lavoro, setLavoro] = useState(false);
   const [errore, setErrore] = useState("");
   const [anteprima, setAnteprima] = useState(null);
+  const [scadenzaId, setScadenzaId] = useState(null); // documento di cui si sta cambiando la scadenza
+  const [periodo, setPeriodo] = useState(() => periodoIniziale());
   const docs = documentiEvento(eventId);
   if (docs.length === 0) return null;
 
@@ -256,23 +258,44 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
   return (
     <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 8, minWidth: 0, maxWidth: "100%" }}>
       {docs.map((d) => (
-        <div key={d.id} onClick={(e) => { e.stopPropagation(); if (!lavoro) apri(d); }} style={{
-          display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.18)",
-          borderRadius: 8, padding: "6px 8px", marginBottom: 4, minWidth: 0, cursor: "pointer",
-        }}>
-          <span style={{ fontSize: 16, flexShrink: 0 }}>📎</span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {d.nome}
+        <div key={d.id} style={{ marginBottom: 4, minWidth: 0 }}>
+          <div onClick={(e) => { e.stopPropagation(); if (!lavoro) apri(d); }} style={{
+            display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.18)",
+            borderRadius: 8, padding: "6px 8px", minWidth: 0, cursor: "pointer",
+          }}>
+            <span style={{ fontSize: 16, flexShrink: 0 }}>📎</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {lavoro ? "…" : d.nome}
+              </div>
+              <div style={{ fontSize: 12, color: coloreSub }}>
+                {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
+              </div>
             </div>
-            <div style={{ fontSize: 12, color: coloreSub }}>
-              {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
-            </div>
+            <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
+              onClick={(e) => { e.stopPropagation(); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
+              background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
+              padding: "8px 10px", fontSize: 16, cursor: "pointer", flexShrink: 0,
+            }}>🕐</button>
           </div>
-          <button type="button" disabled={lavoro} onClick={(e) => { e.stopPropagation(); apri(d); }} style={{
-            background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
-            padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer", flexShrink: 0,
-          }}>{lavoro ? "…" : "📂 Apri"}</button>
+          {scadenzaId === d.id && (
+            <div onClick={(e) => e.stopPropagation()} style={{
+              background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+              padding: 8, marginTop: 4,
+            }}>
+              <SelettoreDurata T={T} accent={T.accent || colore} valore={periodo} onCambia={setPeriodo} />
+              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, periodo); setScadenzaId(null); }} style={{
+                  flex: 1, background: T.accent || colore, color: "#fff", border: "none", borderRadius: 8,
+                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
+                }}>Applica «{testoPeriodo(periodo)}»</button>
+                <button type="button" onClick={() => setScadenzaId(null)} style={{
+                  background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 8,
+                  padding: "8px 10px", fontWeight: 800, fontSize: 13, cursor: "pointer",
+                }}>Annulla</button>
+              </div>
+            </div>
+          )}
         </div>
       ))}
       {errore && <div style={{ fontSize: 12, color: "#fecaca", fontWeight: 700 }}>{errore}</div>}
