@@ -265,12 +265,16 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
   return (
     <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 8, minWidth: 0, maxWidth: "100%" }}>
       {docs.map((d) => (
-        <div key={d.id} style={{ marginBottom: 4, minWidth: 0 }}>
+        <div key={d.id} style={{ marginBottom: 4, minWidth: 0, marginLeft: -10, marginRight: -10 }}>
           <div onClick={(e) => { e.stopPropagation(); if (!lavoro) apri(d); }} style={{
-            display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.18)",
-            borderRadius: 8, padding: "6px 8px", minWidth: 0, cursor: "pointer",
+            display: "flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.18)",
+            borderRadius: 8, padding: "5px 6px", minWidth: 0, cursor: "pointer",
           }}>
-            <span style={{ fontSize: 16, flexShrink: 0 }}>📎</span>
+            <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
+              onClick={(e) => { e.stopPropagation(); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
+              background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
+              padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
+            }}>🕐</button>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {lavoro ? "…" : d.nome}
@@ -279,11 +283,6 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
                 {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
               </div>
             </div>
-            <button type="button" aria-label="Cambia la scadenza del documento" title="Cambia la scadenza"
-              onClick={(e) => { e.stopPropagation(); setScadenzaId(scadenzaId === d.id ? null : d.id); }} style={{
-              background: "rgba(0,0,0,0.25)", color: colore, border: "none", borderRadius: 8,
-              padding: "8px 10px", fontSize: 16, cursor: "pointer", flexShrink: 0,
-            }}>🕐</button>
           </div>
           {scadenzaId === d.id && (
             <div onClick={(e) => e.stopPropagation()} style={{
