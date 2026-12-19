@@ -3620,27 +3620,29 @@ export default function VistaModelli({ C }){
       }
       const minMenoRec = calcMinMenoRec();
       const minInHHMM = (m)=>{ m=((m%1440)+1440)%1440; return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"); };
-      const durMenoRecHHMM = minMenoRec>0 ? minInHHMM(minMenoRec) : "";
-      // Si puo' scrivere anche la durata totale (HH:MM): entrata/uscita effettiva si ricalcolano.
-      // Solo uscita compilata -> si sposta l'uscita; entrata+uscita -> si tiene l'entrata e si
-      // adegua l'uscita; altrimenti tutto il tempo va sull'entrata.
-      function applicaDurataMenoRec(v){
-        if(!/^\d{2}:\d{2}$/.test(v||"")) return;
-        const tot = oraInMinuti(v); if(tot===null) return;
-        const tInBase = form.tIn||"", tOutBase = form.tOut||calcFine6h15(form.tIn)||calcFine6h30(form.tIn)||"";
-        const mIn1=oraInMinuti(tInBase), mOut1=oraInMinuti(tOutBase);
-        if(mIn1===null||mOut1===null) return;
-        const haIn=!!form.protMenoRecIn, haOut=!!form.protMenoRecOut;
-        const mIn2=oraInMinuti(form.protMenoRecIn||"");
-        let ritardo=0; if(mIn2!==null){ let d=mIn2-mIn1; if(d<0) d+=24*60; ritardo=d; }
-        let nIn="", nOut="";
-        if(tot>0){
-          if(haOut && !haIn){ nOut=minInHHMM(mOut1-tot); }
-          else if(haOut && haIn && ritardo>0 && ritardo<=tot){ nIn=form.protMenoRecIn; if(tot-ritardo>0) nOut=minInHHMM(mOut1-(tot-ritardo)); }
-          else { nIn=minInHHMM(mIn1+tot); }
-        }
-        setForm(f=>({...f,protMenoRecIn:nIn,protMenoRecOut:nOut}));
+      // Due coppie di campi: Entrata effettiva (orario + ore:minuti in meno) e Uscita effettiva
+      // (orario + ore:minuti in meno). Si compila l'uno o l'altro e l'altro si ricalcola:
+      // minuti in meno in entrata = ritardo rispetto all'ingresso previsto,
+      // minuti in meno in uscita = anticipo rispetto all'uscita prevista.
+      const mInBase = oraInMinuti(form.tIn||"");
+      const mOutBase = oraInMinuti(form.tOut||calcFine6h15(form.tIn)||calcFine6h30(form.tIn)||"");
+      const _mIn2 = oraInMinuti(form.protMenoRecIn||""), _mOut2 = oraInMinuti(form.protMenoRecOut||"");
+      let ritMenoRec = 0, antMenoRec = 0;
+      if(mInBase!==null && _mIn2!==null){ let d=_mIn2-mInBase; if(d<0) d+=24*60; ritMenoRec=d; }
+      if(mOutBase!==null && _mOut2!==null){ let d=mOutBase-_mOut2; if(d<0) d+=24*60; antMenoRec=d; }
+      const fmtMenoRec = (m)=> m>0 ? minInHHMM(m) : "";
+      function impostaMinutiEntrata(v){
+        if(!/^\d{2}:\d{2}$/.test(v||"") || mInBase===null) return;
+        const m = oraInMinuti(v); if(m===null) return;
+        setForm(f=>({...f,protMenoRecIn: m>0 ? minInHHMM(mInBase+m) : ""}));
       }
+      function impostaMinutiUscita(v){
+        if(!/^\d{2}:\d{2}$/.test(v||"") || mOutBase===null) return;
+        const m = oraInMinuti(v); if(m===null) return;
+        setForm(f=>({...f,protMenoRecOut: m>0 ? minInHHMM(mOutBase-m) : ""}));
+      }
+      const stMenoRec = {width:"100%",background:T.surface,border:"1.5px solid #dc2626",borderRadius:8,
+        padding:"5px 4px",color:T.text,fontSize:12,outline:"none",boxSizing:"border-box",textAlign:"center"};
       // Da quali giorni viene scalato il consumo: credito delle PROTRAZIONI A RECUPERO,
       // dal giorno piu' vecchio (FIFO). Se non basta, resta "non scalato" (in rosso).
       const sezioneScalo = (()=>{
@@ -3733,25 +3735,32 @@ export default function VistaModelli({ C }){
             background:"#dc2626",color:"#fff",marginBottom:4}}>
             -PROTRAZIONE A RECUPERO
           </div>
-          <div style={{display:"flex",gap:8,alignItems:"center"}}>
-            <div style={{flex:1}}>
+          <div style={{display:"flex",gap:8,alignItems:"flex-start"}}>
+            <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:9,color:T.sub,marginBottom:3}}>Entrata effettiva</div>
-              <SmartTimeInput value={form.protMenoRecIn||""} onChange={v=>setForm(f=>({...f,protMenoRecIn:v}))}
-                style={{width:"100%",background:T.surface,border:"1.5px solid #dc2626",
-                  borderRadius:8,padding:"5px 6px",color:T.text,fontSize:12,outline:"none",boxSizing:"border-box"}}/>
+              <div style={{display:"flex",gap:4}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <SmartTimeInput value={form.protMenoRecIn||""} onChange={v=>setForm(f=>({...f,protMenoRecIn:v}))} style={stMenoRec}/>
+                  <div style={{fontSize:8,color:T.sub,marginTop:2,textAlign:"center"}}>orario</div>
+                </div>
+                <div style={{flex:1,minWidth:0}}>
+                  <SmartTimeInput value={fmtMenoRec(ritMenoRec)} onChange={impostaMinutiEntrata} style={{...stMenoRec,fontWeight:900,color:"#dc2626"}}/>
+                  <div style={{fontSize:8,color:T.sub,marginTop:2,textAlign:"center"}}>in meno (HH:MM)</div>
+                </div>
+              </div>
             </div>
-            <div style={{flex:1}}>
+            <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:9,color:T.sub,marginBottom:3}}>Uscita effettiva</div>
-              <SmartTimeInput value={form.protMenoRecOut||""} onChange={v=>setForm(f=>({...f,protMenoRecOut:v}))}
-                style={{width:"100%",background:T.surface,border:"1.5px solid #dc2626",
-                  borderRadius:8,padding:"5px 6px",color:T.text,fontSize:12,outline:"none",boxSizing:"border-box"}}/>
-            </div>
-            <div style={{width:72}}>
-              <div style={{fontSize:9,color:T.sub,marginBottom:3}}>Durata HH:MM</div>
-              <SmartTimeInput value={durMenoRecHHMM} onChange={applicaDurataMenoRec}
-                style={{width:"100%",background:T.surface,border:"1.5px solid #dc2626",
-                  borderRadius:8,padding:"5px 6px",color:"#dc2626",fontSize:12,fontWeight:900,
-                  outline:"none",boxSizing:"border-box",textAlign:"center"}}/>
+              <div style={{display:"flex",gap:4}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <SmartTimeInput value={form.protMenoRecOut||""} onChange={v=>setForm(f=>({...f,protMenoRecOut:v}))} style={stMenoRec}/>
+                  <div style={{fontSize:8,color:T.sub,marginTop:2,textAlign:"center"}}>orario</div>
+                </div>
+                <div style={{flex:1,minWidth:0}}>
+                  <SmartTimeInput value={fmtMenoRec(antMenoRec)} onChange={impostaMinutiUscita} style={{...stMenoRec,fontWeight:900,color:"#dc2626"}}/>
+                  <div style={{fontSize:8,color:T.sub,marginTop:2,textAlign:"center"}}>in meno (HH:MM)</div>
+                </div>
+              </div>
             </div>
           </div>
           {sezioneScalo}
