@@ -118,7 +118,7 @@ function valoreNuova(d, periodo) {
 
 // Pannello bianco per cambiare la scadenza di UN documento: parte dal suo periodo, mostra la
 // scadenza attuale e quella nuova. Usato sia nella scheda dell'evento sia nella sezione Documenti.
-function PannelloScadenza({ T, colore, d, onChiudi }) {
+function PannelloScadenza({ T, colore, d, onChiudi, onInvia, onElimina }) {
   const [periodo, setPeriodo] = useState(() => periodoDocumento(d) || periodoIniziale());
   const accent = T.accent || colore;
   const pulsante = {
@@ -141,6 +141,12 @@ function PannelloScadenza({ T, colore, d, onChiudi }) {
         <button type="button" onClick={() => { cambiaScadenzaDocumento(d.id, null); onChiudi(); }} style={pulsante}>♾️ Mai</button>
         <button type="button" onClick={onChiudi} style={pulsante}>Annulla</button>
       </div>
+      {(onInvia || onElimina) && (
+        <div style={{ display: "flex", gap: 6, marginTop: 8, borderTop: `1px solid ${T.border}`, paddingTop: 8 }}>
+          {onInvia && <button type="button" onClick={() => { onChiudi(); onInvia(); }} style={{ ...pulsante, flex: 1 }}>✉️ Invia</button>}
+          {onElimina && <button type="button" onClick={() => { onChiudi(); onElimina(); }} style={{ ...pulsante, flex: 1, color: "#dc2626" }}>🗑️ Elimina</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -224,18 +230,16 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId, senza
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
             <div onClick={() => apri(d)} style={{ flex: 1, minWidth: 0, cursor: "pointer" }}>
-              <div style={{ fontSize: senzaAzioni ? 14 : 13, fontWeight: senzaAzioni ? 800 : 700, color: T.text, overflow: "hidden", wordBreak: "break-word",
-                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+              <div style={{ fontSize: senzaAzioni ? 14 : 13, fontWeight: senzaAzioni ? 800 : 700, color: T.text, wordBreak: "break-word" }}>
                 {d.nome}
               </div>
               <div style={{ fontSize: senzaAzioni ? 12 : 10, color: T.sub }}>
                 {[dimensione(d.size), testoScadenza(d)].filter(Boolean).join(" · ")}
               </div>
             </div>
-            {!senzaAzioni && <button type="button" disabled={lavoro} onClick={() => invia(d.id)} style={bottone}>✉️ Invia</button>}
-            {!senzaAzioni && <button type="button" disabled={lavoro} onClick={() => setDaEliminare(d)} style={bottone}>🗑️</button>}
           </div>
-          {scadenzaId === d.id && <PannelloScadenza T={T} colore={T.text} d={d} onChiudi={() => setScadenzaId(null)} />}
+          {scadenzaId === d.id && <PannelloScadenza T={T} colore={T.text} d={d} onChiudi={() => setScadenzaId(null)}
+            onInvia={() => invia(d.id)} onElimina={() => setDaEliminare(d)} />}
         </div>
       ))}
       <input ref={inputRef} type="file" multiple style={{ display: "none" }} onChange={scelti} />
@@ -295,8 +299,17 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
   const [errore, setErrore] = useState("");
   const [anteprima, setAnteprima] = useState(null);
   const [scadenzaId, setScadenzaId] = useState(null); // documento di cui si sta cambiando la scadenza
+  const [daEliminare, setDaEliminare] = useState(null);
   const docs = documentiEvento(eventId);
-  if (docs.length === 0) return null;
+  if (docs.length === 0 && !daEliminare) return null;
+
+  async function invia(id) {
+    setErrore("");
+    setLavoro(true);
+    const r = await inviaDocumento(id);
+    setLavoro(false);
+    if (!r.ok) setErrore(r.errore || "Invio non riuscito");
+  }
 
   async function apri(d) {
     setErrore("");
@@ -324,8 +337,7 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", wordBreak: "break-word",
-                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: colore, wordBreak: "break-word" }}>
                 {lavoro ? "…" : d.nome}
               </div>
               <div style={{ fontSize: 12, color: coloreSub }}>
@@ -333,9 +345,15 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
               </div>
             </div>
           </div>
-          {scadenzaId === d.id && <PannelloScadenza T={T} colore={colore} d={d} onChiudi={() => setScadenzaId(null)} />}
+          {scadenzaId === d.id && <PannelloScadenza T={T} colore={colore} d={d} onChiudi={() => setScadenzaId(null)}
+            onInvia={() => invia(d.id)} onElimina={() => setDaEliminare(d)} />}
         </div>
       ))}
+      {daEliminare && (
+        <ConfermaEliminazione T={T} testo={`Eliminare il documento «${daEliminare.nome}»?`}
+          onConferma={() => { const id = daEliminare.id; setDaEliminare(null); eliminaDocumento(id); }}
+          onAnnulla={() => setDaEliminare(null)} />
+      )}
       {errore && <div style={{ fontSize: 12, color: "#fecaca", fontWeight: 700 }}>{errore}</div>}
       {anteprima && (
         <div onClick={(e) => { e.stopPropagation(); setAnteprima(null); }} style={{
