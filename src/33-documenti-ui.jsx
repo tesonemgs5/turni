@@ -127,7 +127,7 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
   const [anteprima, setAnteprima] = useState(null);
   const [daEliminare, setDaEliminare] = useState(null);
   const [inAttesa, setInAttesa] = useState(null); // file scelti, in attesa del periodo
-  const [periodo, setPeriodo] = useState(() => periodoIniziale());
+  const [periodiFile, setPeriodiFile] = useState([]); // un periodo per ogni file scelto
   const docs = documentiEvento(eventId);
 
   async function scelti(ev) {
@@ -135,6 +135,7 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
     ev.target.value = "";
     if (files.length === 0) return;
     setErrore("");
+    setPeriodiFile(files.map(() => periodoIniziale()));
     setInAttesa(files); // prima si chiede per quanto tempo tenerli
   }
 
@@ -143,8 +144,9 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
     setInAttesa(null);
     setLavoro(true);
     const id = eventId || prenotaId();
-    for (const file of files) {
-      const r = await aggiungiDocumento({ eventId: id, dateKey, file, periodo });
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const r = await aggiungiDocumento({ eventId: id, dateKey, file, periodo: periodiFile[i] || periodoIniziale() });
       if (!r.ok) { setErrore(`${file.name}: ${r.errore}`); break; }
     }
     setLavoro(false);
@@ -201,12 +203,20 @@ export function SezioneDocumenti({ T, accent, eventId, dateKey, prenotaId }) {
       {inAttesa && (
         <div style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8, padding: 10, marginBottom: 8 }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: T.text, marginBottom: 8 }}>
-            Per quanto tempo tenere {inAttesa.length === 1 ? "il documento" : `i ${inAttesa.length} documenti`}?
+            Per quanto tempo tenere {inAttesa.length === 1 ? "il documento" : "ciascun documento"}?
           </div>
-          <SelettoreDurata T={T} accent={accent} valore={periodo} onCambia={setPeriodo} />
+          {inAttesa.map((f, i) => (
+            <div key={i} style={{ marginBottom: 10 }}>
+              {inAttesa.length > 1 && (
+                <div style={{ fontSize: 12, fontWeight: 800, color: T.text, marginBottom: 4, wordBreak: "break-word" }}>📎 {f.name}</div>
+              )}
+              <SelettoreDurata T={T} accent={accent} valore={periodiFile[i] || periodoIniziale()}
+                onCambia={(p) => setPeriodiFile((v) => v.map((x, j) => (j === i ? p : x)))} />
+            </div>
+          ))}
           <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
             <button type="button" onClick={() => setInAttesa(null)} style={{ ...bottone, flex: 1, color: T.sub }}>Annulla</button>
-            <button type="button" onClick={allega} style={{ ...bottone, flex: 2, background: accent, color: "#fff", border: "none" }}>Allega ({testoPeriodo(periodo)})</button>
+            <button type="button" onClick={allega} style={{ ...bottone, flex: 2, background: accent, color: "#fff", border: "none" }}>{inAttesa.length === 1 && periodiFile[0] ? `Allega (${testoPeriodo(periodiFile[0])})` : "Allega"}</button>
           </div>
         </div>
       )}
@@ -276,7 +286,8 @@ export function DocumentiScheda({ T, eventId, colore, coloreSub }) {
               padding: "8px 9px", fontSize: 16, cursor: "pointer", flexShrink: 0,
             }}>🕐</button>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: colore, overflow: "hidden", wordBreak: "break-word",
+                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
                 {lavoro ? "…" : d.nome}
               </div>
               <div style={{ fontSize: 12, color: coloreSub }}>
