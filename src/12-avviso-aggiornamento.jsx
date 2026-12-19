@@ -127,9 +127,13 @@ export function controllaAggiornamenti({ forza = false, mostraSempre = false } =
       const versione = tag.split("#")[0]
       const numBuild = (String(dati.name || "").match(/#(\d+)/) || tag.match(/#(\d+)/) || [])[1]
       const versioneMostrata = numBuild ? `${versione}#${numBuild}` : versione
-      if (versione && piuNuova(versione, corrente)) {
+      const buildInstallata = Number(typeof __BUILD_NUM__ !== "undefined" ? __BUILD_NUM__ : 0) || 0
+      // Nuova se la versione e' piu' alta, oppure se e' la stessa ma la build e' piu' alta
+      // (commit che non cambiano il codice, come i test: stessa versione, build successiva).
+      const stessaVersioneBuildPiuAlta = !!versione && !piuNuova(corrente, versione) && !piuNuova(versione, corrente)
+        && (Number(numBuild) || 0) > buildInstallata && buildInstallata > 0
+      if (versione && (piuNuova(versione, corrente) || stessaVersioneBuildPiuAlta)) {
         const lettura = leggiBodyRelease(dati.body)
-        const buildInstallata = Number(typeof __BUILD_NUM__ !== "undefined" ? __BUILD_NUM__ : 0) || 0
         const buildNuova = Number(numBuild) || lettura.build || 0
         const extra = inApk() ? await leggiDettagliAggiornamento({ repo: REPO, buildInstallata, buildNuova }) : { passi: [], rigaTipo: null, note: [] }
         const info = {
