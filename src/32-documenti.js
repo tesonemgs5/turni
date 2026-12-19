@@ -88,7 +88,22 @@ export function scadenzaPeriodo(dateKey, n, unita) {
 // Scadenza di un documento nuovo. Senza un periodo valido: 4 mesi dopo l'evento.
 export function scadenzaDocumento(periodo, dateKey) {
   const p = periodoValido(periodo) ? periodo : { n: MESI_VALIDITA, unita: "mese" };
-  return { scade: scadenzaPeriodo(dateKey, p.n, p.unita) };
+  return { scade: scadenzaPeriodo(dateKey, p.n, p.unita), periodo: { n: p.n, unita: p.unita } };
+}
+
+// Periodo scelto per un documento (per mostrarlo selezionato). I documenti allegati prima
+// di questa versione non lo hanno: si ricava dalla scadenza provando i periodi salvati
+// e quelli piu' comuni. Se non si trova niente: null.
+export function periodoDocumento(d) {
+  if (!d || d.senzaScadenza) return null;
+  if (periodoValido(d.periodo)) return { n: d.periodo.n, unita: d.periodo.unita };
+  if (!d.scade || !d.dateKey) return null;
+  const candidati = [...leggiPeriodi(), ...PERIODI_PREDEFINITI];
+  for (const u of ["giorno", "settimana", "anno", "mese"]) {
+    for (let n = 0; n <= 12; n++) candidati.push({ n, unita: u });
+  }
+  const trovato = candidati.find((c) => scadenzaPeriodo(d.dateKey, c.n, c.unita) === d.scade);
+  return trovato ? { n: trovato.n, unita: trovato.unita } : null;
 }
 
 export function nuovoIdPeriodo() {
@@ -255,7 +270,7 @@ export function cambiaScadenzaDocumento(id, periodo) {
   if (periodo !== null && !periodoValido(periodo)) return { ok: false };
   scrivi(leggi().map((x) => {
     if (x.id !== id) return x;
-    const { scadeMs, scade, senzaScadenza, ...resto } = x;
+    const { scadeMs, scade, senzaScadenza, periodo: _vecchio, ...resto } = x;
     if (periodo === null) return { ...resto, senzaScadenza: true };
     return { ...resto, ...scadenzaDocumento(periodo, x.dateKey) };
   }));
