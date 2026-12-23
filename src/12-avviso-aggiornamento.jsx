@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import AGGIORNAMENTI_APP from "./aggiornamenti.json"
 import { registraAttivita } from "./04-Rotazione"
-import { DialogoDisponibile, DialogoDownload } from "./13-aggiornamento-dialoghi"
+import { DialogoDisponibile, DialogoDownload, DialogoInstallazioneFallita } from "./13-aggiornamento-dialoghi"
 import { APP_LOCALE } from "./59-privacy-locale.js"
 import { PREFISSO_TAG_LOCALE } from "./36-aggiornamento-piano.js"
-import { eseguiAggiornamentoApp, annullaAggiornamentoApp, leggiDettagliAggiornamento } from "./37-aggiornamento-flusso"
+import { eseguiAggiornamentoApp, annullaAggiornamentoApp, leggiDettagliAggiornamento, svuotaCacheAggiornamento } from "./37-aggiornamento-flusso"
+import { registraConsegna, verificaConsegna } from "./65-aggiornamento-consegna.js"
 import { leggiBodyRelease, formatoMb } from "./36-aggiornamento-piano"
 
 // Aggiornamento dell'APK: pop-up "nuova versione disponibile".
@@ -166,16 +167,37 @@ export function controllaAggiornamenti({ forza = false, mostraSempre = false } =
 export default function AvvisoAggiornamento() {
   const [nuova, setNuova] = useState(null)
   const [download, setDownload] = useState(null)
+  const [fallita, setFallita] = useState(null)   // installazione consegnata ad Android e non riuscita
+  const ripartiSubito = useRef(false)             // "Scarica di nuovo": al prossimo controllo parte da sola
   const ultimaInfo = useRef(null)
   const annullato = useRef(false)   // dopo Annulla/Chiudi le risposte in ritardo non riaprono la finestra
 
   useEffect(() => {
     if (!inApk()) return
-    const setter = v => setNuova(v)
+    const setter = v => {
+      if (ripartiSubito.current) { ripartiSubito.current = false; avvia(v) } else setNuova(v)
+    }
     mostraPopup = setter
+
+    // Android non dice se l'installazione e' riuscita: lo si capisce dalla build in uso.
+    const controllaConsegna = async () => {
+      const inUso = Number(typeof __BUILD_NUM__ !== "undefined" ? __BUILD_NUM__ : 0) || 0
+      const r = verificaConsegna(inUso)
+      if (r.esito === "installata") {
+        const tolti = await svuotaCacheAggiornamento()
+        scriviLog("installato", "Aggiornamento installato", `build #${r.target}; tolti ${tolti} file della cache`)
+      } else if (r.esito === "fallita") {
+        const tolti = await svuotaCacheAggiornamento()
+        scriviLog("errore", "Installazione non riuscita",
+          `la build #${r.target} non si e' installata (in uso la #${inUso}, tentativo ${r.fallimenti}); cache svuotata (${tolti} file)`)
+        setFallita(r)
+      }
+    }
+    controllaConsegna()
 
     if (leggiModo() !== "manuale") controllaAggiornamenti({ forza: true })   // all'avvio
     const onVis = () => {                                                      // app riaperta
+      if (document.visibilityState === "visible") controllaConsegna()
       if (document.visibilityState === "visible" && leggiModo() === "ogni") controllaAggiornamenti({ forza: false })
     }
     const onOnline = () => {                                                   // torna il segnale
@@ -201,6 +223,8 @@ export default function AvvisoAggiornamento() {
         onStato: x => { if (!annullato.current) setDownload(s => ({ ...(s || {}), ...x })) },
         scrivi: scriviLog,
       })
+      // Consegnata ad Android: dopo si controlla se la build in uso e' cambiata.
+      registraConsegna(info.build)
     } catch (e) {
       const m = String((e && (e.message || e.errorMessage)) || e || "errore sconosciuto")
       if (annullato.current) {
@@ -217,6 +241,17 @@ export default function AvvisoAggiornamento() {
     }
   }
 
+  if (fallita && !download && !nuova) {
+    return <DialogoInstallazioneFallita target={fallita.target} fallimenti={fallita.fallimenti}
+      onChiudi={() => setFallita(null)}
+      onRiprova={async () => {
+        setFallita(null)
+        await svuotaCacheAggiornamento()
+        const info = ultimaInfo.current
+        if (info) avvia(info)
+        else { ripartiSubito.current = true; controllaAggiornamenti({ forza: true }) }
+      }} />
+  }
   if (download) {
     return <DialogoDownload stato={download}
       onAnnulla={() => { annullato.current = true; setDownload(null); annullaAggiornamentoApp() }}
@@ -251,8 +286,8 @@ function versioneDaData(iso) {
 async function leggiStatoBuild() {
   // Build e test (CI) hanno tempi diversi: si legge l'ULTIMO run di ciascun workflow, con il suo stato reale.
   const [rb, rc] = await Promise.all([
-    fetch(`${API}/workflows/${APP_LOCALE ? "build-apk-locale.yml" : "build-apk.yml"}/runs?branch=master&per_page=8&_=${Date.now()}`, { cache: "no-store" }),
-    fetch(`${API}/workflows/ci.yml/runs?branch=master&per_page=1&_=${Date.now()}`, { cache: "no-store" }),
+    fetch(`${API}/workflows/${APP_LOCALE ? "build-apk-locale.yml" : "build-apk.yml"}/runs?branch=main&per_page=8&_=${Date.now()}`, { cache: "no-store" }),
+    fetch(`${API}/workflows/ci.yml/runs?branch=main&per_page=1&_=${Date.now()}`, { cache: "no-store" }),
   ])
   const runsBuild = (await rb.json()).workflow_runs || []
   const runCi = (await rc.json()).workflow_runs?.[0] || null

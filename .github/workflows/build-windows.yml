@@ -4,7 +4,7 @@ name: Build Windows
 # e lo allega alla release dell'APK con lo stesso identificativo VERSIONE#BUILD (turni-windows.exe).
 on:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

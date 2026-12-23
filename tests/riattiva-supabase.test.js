@@ -21,13 +21,13 @@ test("senza token il workflow non parte", async () => {
 });
 function salva(t) { m.salvaTokenGh(t); }
 
-test("204 = workflow partito, sul ramo master e sul repo turni", async () => {
+test("204 = workflow partito, sul ramo main e sul repo turni", async () => {
   salva("github_pat_prova");
   const chiamate = fingiFetch(204);
   const r = await m.avviaWorkflow(m.WORKFLOW_ANTIPAUSA);
   assert.equal(r.ok, true);
   assert.match(chiamate[0].url, /repos\/tesonemgs5\/turni\/actions\/workflows\/anti-pausa-supabase\.yml\/dispatches$/);
-  assert.equal(JSON.parse(chiamate[0].opz.body).ref, "master");
+  assert.equal(JSON.parse(chiamate[0].opz.body).ref, "main");
   assert.equal(chiamate[0].opz.headers.Authorization, "Bearer github_pat_prova");
 });
 

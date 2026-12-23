@@ -11,7 +11,7 @@ import { traccia } from "./51-scatola-nera.js";
 import { SUPABASE_CONFIGURATO, CHIAVE_MODALITA_LOCALE } from "./42-regola-supabase.js";
 
 export const REPO_GITHUB = "tesonemgs5/turni";
-export const RAMO = "master";
+export const RAMO = "main";
 export const WORKFLOW_ANTIPAUSA = "anti-pausa-supabase.yml";
 export const WORKFLOW_RIATTIVA = "riattiva-supabase.yml";
 const CHIAVE_TOKEN_GH = "turnipm_gh_actions_token";
