@@ -86,11 +86,16 @@ export async function avviaWorkflow(workflow) {
   const token = leggiTokenGh();
   if (!token) return { ok: false, motivo: "manca-token" };
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO_GITHUB}/actions/workflows/${workflow}/dispatches`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
-      body: JSON.stringify({ ref: RAMO }),
-    });
+    // Il ramo principale puo' chiamarsi main o master: se GitHub dice "ramo inesistente" (422) si riprova con l'altro.
+    let r;
+    for (const ramo of [RAMO, "master"]) {
+      r = await fetch(`https://api.github.com/repos/${REPO_GITHUB}/actions/workflows/${workflow}/dispatches`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+        body: JSON.stringify({ ref: ramo }),
+      });
+      if (r.status !== 422) break;
+    }
     if (r.status === 204) { traccia("Connessione", `Workflow GitHub avviato a mano: ${workflow}`); return { ok: true }; }
     const motivo = r.status === 401 ? "token-non-valido" : (r.status === 403 || r.status === 404) ? "token-senza-permesso" : `http-${r.status}`;
     traccia("ALLARME Supabase", `Workflow ${workflow} NON partito: ${motivo}`);

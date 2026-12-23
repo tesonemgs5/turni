@@ -4,7 +4,7 @@ name: Build Web
 # pubblica) con lo stesso identificativo VERSIONE#BUILD.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 concurrency:

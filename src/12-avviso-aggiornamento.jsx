@@ -283,14 +283,24 @@ function versioneDaData(iso) {
   const g = Math.floor((Date.UTC(+p.year, +p.month - 1, +p.day) - Date.UTC(+p.year, 0, 1)) / 86400000) + 1
   return `${p.year.slice(-1)}.${g}.${p.hour === "24" ? "00" : p.hour}${p.minute}`
 }
+// Il ramo principale puo' chiamarsi main o master: si prova main, poi master.
+async function corseWorkflow(workflow, perPagina) {
+  for (const ramo of ["main", "master"]) {
+    try {
+      const r = await fetch(`${API}/workflows/${workflow}/runs?branch=${ramo}&per_page=${perPagina}&_=${Date.now()}`, { cache: "no-store" })
+      const runs = (await r.json()).workflow_runs || []
+      if (runs.length) return runs
+    } catch { /* si prova l'altro nome */ }
+  }
+  return []
+}
 async function leggiStatoBuild() {
   // Build e test (CI) hanno tempi diversi: si legge l'ULTIMO run di ciascun workflow, con il suo stato reale.
-  const [rb, rc] = await Promise.all([
-    fetch(`${API}/workflows/${APP_LOCALE ? "build-apk-locale.yml" : "build-apk.yml"}/runs?branch=main&per_page=8&_=${Date.now()}`, { cache: "no-store" }),
-    fetch(`${API}/workflows/ci.yml/runs?branch=main&per_page=1&_=${Date.now()}`, { cache: "no-store" }),
+  const [runsBuild, runsCi] = await Promise.all([
+    corseWorkflow(APP_LOCALE ? "build-apk-locale.yml" : "build-apk.yml", 8),
+    corseWorkflow("ci.yml", 1),
   ])
-  const runsBuild = (await rb.json()).workflow_runs || []
-  const runCi = (await rc.json()).workflow_runs?.[0] || null
+  const runCi = runsCi[0] || null
   const b = runsBuild[0] || null
   if (!b && !runCi) return null
   const build = b ? {

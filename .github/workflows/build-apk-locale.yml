@@ -5,7 +5,7 @@ name: Build APK Locale
 # dell'app principale) con il suo canale di patch: l'app locale si aggiorna da sola come quella principale.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 concurrency:

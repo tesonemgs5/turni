@@ -21,6 +21,21 @@ test("senza token il workflow non parte", async () => {
 });
 function salva(t) { m.salvaTokenGh(t); }
 
+test("422 sul ramo main (ramo ancora chiamato master): riprova sul ramo master", async () => {
+  salva("github_pat_prova");
+  const chiamate = [];
+  const stati = [422, 204];
+  globalThis.fetch = async (url, opz) => {
+    chiamate.push({ url: String(url), opz });
+    const stato = stati.shift();
+    return { status: stato, ok: stato >= 200 && stato < 300 };
+  };
+  const r = await m.avviaWorkflow(m.WORKFLOW_ANTIPAUSA);
+  assert.equal(r.ok, true);
+  assert.equal(JSON.parse(chiamate[0].opz.body).ref, "main");
+  assert.equal(JSON.parse(chiamate[1].opz.body).ref, "master");
+});
+
 test("204 = workflow partito, sul ramo main e sul repo turni", async () => {
   salva("github_pat_prova");
   const chiamate = fingiFetch(204);
