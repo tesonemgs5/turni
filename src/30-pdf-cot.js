@@ -154,9 +154,19 @@ export function parseItemsPdfCot(pagine) {
   }
 
   const ok = giorniTrovati > 0 && Object.keys(turni).length > 0;
+  let motivo = "";
+  if (!ok) {
+    if (giorniTrovati === 0) {
+      motivo = "nel testo del PDF non ci sono righe con il giorno (per esempio «lunedì 3 dicembre 2026»): sembra una scansione o un'immagine, senza testo da leggere";
+    } else if (stelleTrovate === 0) {
+      motivo = `nel testo del PDF ci sono ${giorniTrovati} giorni ma nessuna parola «Stella»`;
+    } else {
+      motivo = `nel testo del PDF ci sono ${giorniTrovati} giorni e ${stelleTrovate} «Stella», ma non riesco ad assegnarle a una fascia oraria`;
+    }
+  }
   return {
     ok,
-    motivo: ok ? "" : "Questo PDF non sembra il prospetto COT (giorni o fasce non trovati)",
+    motivo,
     giorniTrovati,
     stelleTrovate,
     turni_stella: turni,

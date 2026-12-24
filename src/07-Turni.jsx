@@ -794,7 +794,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   // 2 Tesseract, 3 PaddleOCR. Nessuna finestra, solo una stringa di avviso.
   const respira = ()=>new Promise(r=>setTimeout(r, 60));
 
-  async function eseguiMotori(file, righePdf = [], haTesto = false){
+  async function eseguiMotori(file, righePdf = [], haTesto = false, motivoTesto = ""){
     if(!file) return;
     setMotoreFase("parallelo"); // etichetta storica: abilita il pannello dei motori nel riepilogo
     setErrore("");
@@ -846,6 +846,19 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
         });
       }catch{}
     };
+    // Il terzo lettore (testo del PDF) non c'e' sempre: se non ha potuto leggere, lo dice col motivo,
+    // cosi' si vede che fine ha fatto e perche'.
+    if(!haTesto && motivoTesto){
+      elencoResoconti.push({
+        nome:NOME_MOTORE.pdf, trovati:0, errore:`Non ha potuto leggere il testo del PDF: ${motivoTesto}.`,
+        aggiunti:[], invariati:[], nonRiconosciuti:[], esclusePdf:[], importId:null, trovatiElenco:[],
+      });
+      try{
+        registraAttivita("Import PDF (testo PDF)", `Non ha potuto leggere il testo del PDF: ${motivoTesto}`, {
+          dettagli:[`Motivo: ${motivoTesto}`], origine:"Import PDF", esito:"Errore",
+        });
+      }catch{}
+    }
     try{
       if(haTesto) await importaPerLettore("pdf", righePdf);
       for(let i=0;i<MOTORI_OCR.length;i++){
@@ -923,7 +936,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   }
 
   // Disegna il PDF in un'immagine e avvia entrambi i motori OCR in parallelo.
-  async function avviaOcrDaPdf(file, righePdf = [], haTesto = false){
+  async function avviaOcrDaPdf(file, righePdf = [], haTesto = false, motivoTesto = ""){
     setErrore("");
     setEsitoMotore("");
     setStep("lettura-pdf");
@@ -954,7 +967,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       }
       return;
     }
-    await eseguiMotori(immagine, righePdf, haTesto);
+    await eseguiMotori(immagine, righePdf, haTesto, motivoTesto);
   }
 
   async function handleFilePdf(file){
@@ -988,6 +1001,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     // PDF del prospetto COT (Stella): lettura diretta del testo con le
     // coordinate (incrocio riga=giorno / colonna=fascia), senza API.
     if(file.type==="application/pdf" && tipoTabella==="stella"){
+      let motivoTesto = "";
       try{
         setVerificaCot(null);
         const r = await leggiPdfCotStella(file);
@@ -1010,11 +1024,13 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
           setStep("conferma-cot");
           return;
         }
+        motivoTesto = r.motivo || "il testo del PDF non è nel formato del prospetto COT";
       }catch(errCot){
         segnalaErroreSoloLog(errCot, "Lettura PDF COT locale (pdf.js)");
+        motivoTesto = errCot?.message || "errore nella lettura del testo del PDF";
       }
       setImportando(false);
-      await avviaOcrDaPdf(file);
+      await avviaOcrDaPdf(file, [], false, motivoTesto);
       return;
     }
 

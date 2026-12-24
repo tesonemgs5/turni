@@ -41,3 +41,17 @@ test("terzo metodo riga per riga e incrocio dei 3 risultati", async () => {
   const d = confrontaMetodiCot([r1.turni_stella, { "00.00_06.30": ["1 novembre 2026"] }, r1.turni_stella]);
   assert.ok(d.length > 0 && d[0].mancaIn.includes(2));
 });
+
+test("senza testo nel PDF il motivo dice che sembra una scansione", () => {
+  const r = parseItemsPdfCot([[]]);
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /scansione|immagine/);
+});
+
+test("giorni ma nessuna Stella: il motivo nomina Stella", () => {
+  const senzaStella = pagina.filter((x) => x.str !== "Stella");
+  const r = parseItemsPdfCot([senzaStella]);
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /Stella/);
+  assert.match(r.motivo, /2 giorni/);
+});
