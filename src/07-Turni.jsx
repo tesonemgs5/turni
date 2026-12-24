@@ -799,10 +799,13 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
   // per prima sulle pagine dopo. Le righe delle pagine si uniscono.
   async function leggiPagineConMotore(pagine, motore, tipoTabella, onProgress){
     const liste = [];
+    const note = [];
     let periodo = null;
     let preferita = 0;
-    for(const pagina of pagine){
+    for(let numero=0; numero<pagine.length; numero++){
+      const pagina = pagine[numero];
       let scelta = null;
+      let trovataConGradi = null;
       for(const gradi of ordineRotazioni(preferita)){
         let img = pagina;
         if(gradi){
@@ -811,13 +814,19 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
         const input = motore==="tesseract" ? await preprocessaImmagine(img) : img;
         const r = await tentativoOCR(input, onProgress, tipoTabella, motore);
         if(!scelta) scelta = r;
-        if(r.righeElaborate.length){ scelta = r; preferita = gradi; break; }
+        if(r.righeElaborate.length){ scelta = r; preferita = gradi; trovataConGradi = gradi; break; }
         if(tipoTabella!=="stella") break;
+      }
+      // Cosa e' successo alla pagina, per il registro: girata per poterla leggere, o illeggibile in ogni verso.
+      if(trovataConGradi){
+        if(trovataConGradi!==0) note.push(`Pagina ${numero+1}: girata di ${trovataConGradi}° (la scansione era di traverso) e letta: ${scelta.righeElaborate.length} righe`);
+      }else if(tipoTabella==="stella"){
+        note.push(`Pagina ${numero+1}: nessuna riga letta, nemmeno girandola di 90°, 270° e 180°`);
       }
       liste.push(scelta.righeElaborate);
       periodo = periodo || scelta.periodo;
     }
-    return { righeElaborate: uniscRighePagine(liste), periodo };
+    return { righeElaborate: uniscRighePagine(liste), periodo, note };
   }
 
   const NOME_MOTORE = { pdf:"Testo PDF", tesseract:"Tesseract", paddle:"PaddleOCR" };
@@ -907,6 +916,13 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
         await respira();
         try{
           const risultato = await leggiPagineConMotore(pagine, motore, tipoTabella, progresso=>aggiornaStatoMotore(motore, { progresso }));
+          if(risultato.note.length){
+            try{
+              registraAttivita(`Import PDF (${NOME_MOTORE[motore]}): orientamento`, risultato.note.join("; "), {
+                dettagli:risultato.note, origine:"Import PDF", esito:"Completato",
+              });
+            }catch{}
+          }
           if(risultato.periodo && (risultato.periodo.mese!==month || risultato.periodo.anno!==year)){
             try{
               registraAttivita(`Import PDF (${NOME_MOTORE[motore]}): periodo`, `Periodo letto dal PDF: mese ${risultato.periodo.mese+1}/${risultato.periodo.anno} (nell'app era aperto ${month+1}/${year})`, {
