@@ -120,6 +120,55 @@ export async function renderPdfInImmagine(file, larghezza = 1100) {
   return new File([blob], `${nome}.png`, { type: "image/png" });
 }
 
+// Disegna TUTTE le pagine del PDF (fino a [maxPagine]) in immagini: i prospetti COT hanno una pagina
+// per gruppo di fasce orarie, e la prima da sola non basta.
+export async function renderPdfInImmagini(file, larghezza = 1100, maxPagine = 6) {
+  const pdfjs = await import("pdfjs-dist");
+  const worker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+  pdfjs.GlobalWorkerOptions.workerSrc = worker;
+  const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const nome = (file.name || "calendario-turni").replace(/\.pdf$/i, "");
+  const immagini = [];
+  for (let n = 1; n <= Math.min(pdf.numPages, maxPagine); n++) {
+    const pagina = await pdf.getPage(n);
+    const base = pagina.getViewport({ scale: 1 });
+    const viewport = pagina.getViewport({ scale: larghezza / base.width });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await pagina.render({ canvasContext: ctx, canvas, viewport }).promise;
+    const blob = await new Promise((res, rej) =>
+      canvas.toBlob((b) => (b ? res(b) : rej(new Error("Immagine del PDF non creata"))), "image/png"));
+    immagini.push(new File([blob], `${nome}-p${n}.png`, { type: "image/png" }));
+  }
+  return immagini;
+}
+
+// Gira un'immagine di [gradi] (multipli di 90, in senso orario): per le scansioni arrivate di traverso.
+export async function ruotaImmagine(file, gradi) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const dritta = gradi % 180 === 0;
+    const canvas = document.createElement("canvas");
+    canvas.width = dritta ? bitmap.width : bitmap.height;
+    canvas.height = dritta ? bitmap.height : bitmap.width;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((gradi * Math.PI) / 180);
+    ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+    const blob = await new Promise((res, rej) =>
+      canvas.toBlob((b) => (b ? res(b) : rej(new Error("Immagine ruotata non creata"))), "image/png"));
+    return new File([blob], `${(file.name || "pagina").replace(/\.png$/i, "")}-r${gradi}.png`, { type: "image/png" });
+  } finally {
+    bitmap.close();
+  }
+}
+
 export async function leggiPdfCalendarioTurni(file) {
   const pdfjs = await import("pdfjs-dist");
   const worker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;

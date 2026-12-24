@@ -5,7 +5,8 @@ import {
   normalizzaTestoGrezzoTurni, oraInMinuti, registraProblemiImport, registraAttivita, segnalaErroreSoloLog, leggiDettaglioImport, impostaDettaglioImport
 } from "./04-Rotazione";
 import { ConfermaEliminazione } from "./05-Comuni";
-import { leggiPdfCalendarioTurni, renderPdfInImmagine } from "./14-pdf-turni";
+import { leggiPdfCalendarioTurni, renderPdfInImmagini, ruotaImmagine } from "./14-pdf-turni";
+import { periodoDaTestoOcr, annoPerMese, uniscRighePagine, ordineRotazioni } from "./66-ocr-pagine.js";
 import { leggiPdfCotStella } from "./30-pdf-cot";
 import { riconosciInizioRiga, trovaGiorniInTesto } from "./39-formato-giorno";
 import { contieneFraseIntera, leggiConMotore, MOTORI_OCR, unisciRigheOcr, confrontaResocontiLettori, filtraRigheOcrConTestoPdf, sogliaAdattiva } from "./35-ocr-motori";
@@ -743,7 +744,18 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     const daGlobale = parseGlobale(testo);
     const numeriGiorno = new Set([...daRigaPerRiga.keys(), ...daGlobale.keys()]);
 
-    const mm = String(month+1).padStart(2,"0");
+    // Il prospetto COT porta la data intera in ogni riga ("venerdi 1 gennaio 2027"): il mese e l'anno si
+    // leggono dal PDF, non dal mese aperto nell'app (un prospetto di gennaio aperto a dicembre e' gennaio).
+    let annoUso = year, meseUso = month, periodoRilevato = null;
+    if(tipoTabella==="stella"){
+      const p = periodoDaTestoOcr(testo);
+      if(p){
+        meseUso = p.mese;
+        annoUso = annoPerMese(p.mese, p.anno, month, year);
+        periodoRilevato = { mese:meseUso, anno:annoUso };
+      }
+    }
+    const mm = String(meseUso+1).padStart(2,"0");
     const righeElaborate = [];
 
     if(tipoTabella==="stella"){
@@ -765,7 +777,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       const { righeStella: trovati } = trovaRigheStellaPerPosizione(parole, numeroGiorniRigheData);
       for(const r of trovati){
         const dd = String(r.numGiorno).padStart(2,"0");
-        righeElaborate.push({ dateKey: `${year}-${mm}-${dd}`, modelloId: r.modelloId });
+        righeElaborate.push({ dateKey: `${annoUso}-${mm}-${dd}`, modelloId: r.modelloId });
       }
     }else{
       for(const numGiorno of numeriGiorno){
@@ -779,7 +791,33 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
       }
     }
 
-    return { righeElaborate };
+    return { righeElaborate, periodo:periodoRilevato };
+  }
+
+  // Legge tutte le pagine con un motore. Se una pagina del prospetto COT non da' righe, la riprova girata
+  // di 90/270/180 gradi (le scansioni arrivano spesso di traverso); la rotazione che funziona si prova
+  // per prima sulle pagine dopo. Le righe delle pagine si uniscono.
+  async function leggiPagineConMotore(pagine, motore, tipoTabella, onProgress){
+    const liste = [];
+    let periodo = null;
+    let preferita = 0;
+    for(const pagina of pagine){
+      let scelta = null;
+      for(const gradi of ordineRotazioni(preferita)){
+        let img = pagina;
+        if(gradi){
+          try{ img = await ruotaImmagine(pagina, gradi); }catch{ continue; }
+        }
+        const input = motore==="tesseract" ? await preprocessaImmagine(img) : img;
+        const r = await tentativoOCR(input, onProgress, tipoTabella, motore);
+        if(!scelta) scelta = r;
+        if(r.righeElaborate.length){ scelta = r; preferita = gradi; break; }
+        if(tipoTabella!=="stella") break;
+      }
+      liste.push(scelta.righeElaborate);
+      periodo = periodo || scelta.periodo;
+    }
+    return { righeElaborate: uniscRighePagine(liste), periodo };
   }
 
   const NOME_MOTORE = { pdf:"Testo PDF", tesseract:"Tesseract", paddle:"PaddleOCR" };
@@ -796,6 +834,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
 
   async function eseguiMotori(file, righePdf = [], haTesto = false, motivoTesto = ""){
     if(!file) return;
+    const pagine = Array.isArray(file) ? file : [file];
     setMotoreFase("parallelo"); // etichetta storica: abilita il pannello dei motori nel riepilogo
     setErrore("");
     setEsitoMotore("");
@@ -867,8 +906,15 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
         aggiornaStatoMotore(motore, { stato:"In elaborazione", progresso:0 });
         await respira();
         try{
-          const input = motore==="tesseract" ? await preprocessaImmagine(file) : file;
-          const risultato = await tentativoOCR(input, progresso=>aggiornaStatoMotore(motore, { progresso }), tipoTabella, motore);
+          const risultato = await leggiPagineConMotore(pagine, motore, tipoTabella, progresso=>aggiornaStatoMotore(motore, { progresso }));
+          if(risultato.periodo && (risultato.periodo.mese!==month || risultato.periodo.anno!==year)){
+            try{
+              registraAttivita(`Import PDF (${NOME_MOTORE[motore]}): periodo`, `Periodo letto dal PDF: mese ${risultato.periodo.mese+1}/${risultato.periodo.anno} (nell'app era aperto ${month+1}/${year})`, {
+                dettagli:[`Periodo letto dal PDF: ${risultato.periodo.mese+1}/${risultato.periodo.anno}`, `Mese aperto nell'app: ${month+1}/${year}`],
+                origine:"Import PDF", esito:"Completato",
+              });
+            }catch{}
+          }
           aggiornaStatoMotore(motore, {
             stato:risultato.righeElaborate.length ? "Completato" : "Nessun turno riconosciuto",
             progresso:100,
@@ -942,7 +988,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     setStep("lettura-pdf");
     let immagine;
     try{
-      immagine = await renderPdfInImmagine(file);
+      immagine = await renderPdfInImmagini(file);
     }catch(errRender){
       segnalaErroreSoloLog(errRender, "Disegno del PDF in immagine");
       if(righePdf.length){
