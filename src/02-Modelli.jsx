@@ -17,6 +17,7 @@ import { CalBadge, SmartTimeInput, AutocompleteInput, ColorPickerModal,
   NAV_HEIGHT_CSS, nomeDelColore, ConfermaEliminazione, preparaFixCursore,
   modelloVisibileInCalendario, CercaModelli, NessunModello } from "./05-Comuni";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
+import { PerTitolo } from "./67-per-titolo";
 import { ModelloCard, ModelForm, RotazioneCard, RotazioneForm, ModelloSelector,
   GrigliaRotazione, NLRSScalanteView, DomenicheView, NLRSView, ReperibilitaView } from "./04-Rotazione";
 import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
@@ -872,7 +873,8 @@ export default function VistaModelli({ C }){
                   {sequenza.map(it=> it.tipo==="gruppo" ? (
                     <Fragment key={it.sz.key}>
                       {intestazione(it.sz)}
-                      {!gruppiChiusi.has(it.sz.key) && (modelliPerBlocco.get(it.sz.key)||[]).map(m=>renderModello(m, ordinati.indexOf(m), ordinati))}
+                      {!gruppiChiusi.has(it.sz.key) && <PerTitolo T={T} attivo={!modalitaSpostamento} modelli={modelliPerBlocco.get(it.sz.key)||[]}
+                        renderRiga={m=>renderModello(m, ordinati.indexOf(m), ordinati)}/>}
                     </Fragment>
                   ) : renderModello(it.m, ordinati.indexOf(it.m), ordinati))}
                   {calId!==null&&!q&&(

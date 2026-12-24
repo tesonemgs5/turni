@@ -36,6 +36,13 @@ function ElencoGiorni({ titolo, lista, aperto=false }) {
   );
 }
 
+function quandoImportato(importId){
+  const ms = Number(/^imp_(\d+)/.exec(importId||"")?.[1]);
+  if(!ms) return "";
+  const d = new Date(ms), p = (n)=>String(n).padStart(2,"0");
+  return `Memorizzato il ${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} alle ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 // Elenco preciso dei turni di un'importazione (si apre toccando la riga).
 function DettaglioImport({ imp, T, titolo, onApriConfronto }) {
   return (
@@ -45,6 +52,7 @@ function DettaglioImport({ imp, T, titolo, onApriConfronto }) {
         <div style={{fontSize:11,color:T.sub}}>
           {fmtDataIT(imp.minDate)} → {fmtDataIT(imp.maxDate)} · <span style={{color:"#6366f1",fontWeight:700}}>▾ mostra i turni</span>
         </div>
+        <div style={{fontSize:11,color:T.sub}}>{quandoImportato(imp.importId)}</div>
       </summary>
       <div style={{maxHeight:200,overflowY:"auto",marginTop:6,paddingLeft:6,borderLeft:`2px solid ${T.border}`}}>
         {(imp.eventi||[]).map((e,i)=>(
@@ -594,13 +602,18 @@ async function preprocessaImmagine(file){
   }
 }
 
-export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale, nomeCalStella, importsRecenti, year, month, onClose, onConfirm: onConfirmProp, onDeleteImport, onSalvaConfronto, attesaPopup=false, chiuso=false, onAttivita, initialFile=null, initialTipo=null}){
+export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliStella, nomeCalPersonale: nomePersonaleApp, nomeCalStella: nomeStellaApp, destinazione, modelliDi, importsRecenti, year: annoApp, month: meseApp, onClose, onConfirm: onConfirmProp, onDeleteImport, onSalvaConfronto, attesaPopup=false, chiuso=false, onAttivita, initialFile=null, initialTipo=null}){
   const [step, setStep] = useState(initialFile ? "upload" : "scegli-tipo"); // scegli-tipo | upload | ocr | lettura-pdf | incolla-json | riepilogo | resoconti | confronto
   const [tipoTabella, setTipoTabella] = useState(initialTipo); // "personale" | "stella"
   // I modelli usati dipendono dal tipo: personali -> calendario FU, Stella -> calendario COT.
-  const modelli = (tipoTabella==="stella" ? modelliStella : modelliPersonali) || [];
+  // File condiviso: mese, anno e calendario scelti dall'utente (fissati all'apertura).
+  const [dest] = useState(()=>destinazione || null);
+  const year = dest ? dest.anno : annoApp, month = dest ? dest.mese : meseApp;
+  const nomeCalPersonale = dest ? dest.nomeCal : nomePersonaleApp;
+  const nomeCalStella = dest ? dest.nomeCal : nomeStellaApp;
+  const modelli = (dest ? modelliDi(dest.calId) : tipoTabella==="stella" ? modelliStella : modelliPersonali) || [];
   // Ogni conferma dice all'app a quale calendario destinare le righe.
-  const onConfirm = (righe)=> onConfirmProp(righe, tipoTabella);
+  const onConfirm = (righe)=> onConfirmProp(righe, tipoTabella, dest);
   const [confermaEliminaImportId, setConfermaEliminaImportId] = useState(null);
   const [imgPreviewUrl, setImgPreviewUrl] = useState(null);
   const [statoMotori, setStatoMotori] = useState(null);
@@ -747,7 +760,7 @@ export function ImportaFotoDialog({T, accent, dark, modelliPersonali, modelliSte
     // Il prospetto COT porta la data intera in ogni riga ("venerdi 1 gennaio 2027"): il mese e l'anno si
     // leggono dal PDF, non dal mese aperto nell'app (un prospetto di gennaio aperto a dicembre e' gennaio).
     let annoUso = year, meseUso = month, periodoRilevato = null;
-    if(tipoTabella==="stella"){
+    if(tipoTabella==="stella" && !dest){
       const p = periodoDaTestoOcr(testo);
       if(p){
         meseUso = p.mese;
@@ -1408,7 +1421,7 @@ Una riga per ogni giorno con un turno. La data in formato YYYY-MM-DD. Nel campo 
         <div style={{padding:"18px 20px 12px",borderBottom:`1px solid ${T.border}`}}>
           <div style={{fontSize:16,fontWeight:900,color:T.text}}>📷 Importa da PDF o foto</div>
           <div style={{fontSize:12,color:"#444444",marginTop:2}}>
-            Mese in corso: {NOMI_MESI_IT[month]} {year}.{" "}
+            {dest ? "Mese scelto" : "Mese in corso"}: {NOMI_MESI_IT[month]} {year}.{" "}
             {tipoTabella==="stella"
               ? `Turni Stella: vengono importati per fasce orarie (00.00, 06.00, 12.00, 14.30, 17.30) nel calendario ${nomeCalStella}.`
               : tipoTabella==="personale"

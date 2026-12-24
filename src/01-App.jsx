@@ -829,7 +829,7 @@ function AppInterno({ session }){
               const modelliFiltrati = filtra(modelliPicker);
               if(modelliFiltrati.length===0) return <NessunModello T={T}/>;
               return (
-              <ElencoModelliTendine chiave="scegli" modelli={modelliFiltrati} ordine={ordineModelli} calId={calId} mainCalId={mainCalId}
+              <ElencoModelliTendine perTitolo chiave="scegli" modelli={modelliFiltrati} ordine={ordineModelli} calId={calId} mainCalId={mainCalId}
                 gruppiDelCalendario={gruppiDelCalendario} gruppi={gruppi} cercando={cercando} T={T}
                 renderRiga={(m,i,arr)=>{
                   const c=m.coloreCustom||colByTime(m.inizio);
@@ -979,20 +979,22 @@ function AppInterno({ session }){
         <ImportaFotoDialog T={T}
           chiuso={!showImportaFotoDialog}
           onAttivita={setImportFotoAttivo} accent={accent} dark={dark}
+          destinazione={importazioneCondivisa?.destinazione}
+          modelliDi={(id)=>modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===id)}
           modelliPersonali={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calPersonaleId)}
           modelliStella={modelliOrdinati.filter(m=>(m.calendarId||mainCalId)===calStellaId)}
           nomeCalPersonale={store.calendars.find(c=>c.id===calPersonaleId)?.name||"(non trovato)"}
           nomeCalStella={store.calendars.find(c=>c.id===calStellaId)?.name||"(non trovato)"}
           importsRecenti={importsRecenti
-            .filter(i=>i.calendarId===calPersonaleId||i.calendarId===calStellaId)
+            .filter(i=>i.calendarId===calPersonaleId||i.calendarId===calStellaId||i.calendarId===importazioneCondivisa?.destinazione?.calId)
             .map(i=>({...i, calName: store.calendars.find(c=>c.id===i.calendarId)?.name||""}))}
           year={year} month={month}
           initialFile={importazioneCondivisa?.file}
           initialTipo={importazioneCondivisa?.tipo}
           onClose={()=>{setShowImportaFotoDialog(false);setImportazioneCondivisa(null);}}
           attesaPopup={codaErrori.length>0}
-          onConfirm={async(righeValide, tipoTabella)=>{
-            const n = await importaEventiSingoli(righeValide, tipoTabella);
+          onConfirm={async(righeValide, tipoTabella, destinazione)=>{
+            const n = await importaEventiSingoli(righeValide, tipoTabella, destinazione);
             return n;
           }}
           onDeleteImport={async(importId, calendarId)=>{

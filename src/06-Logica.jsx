@@ -7849,10 +7849,10 @@ const importsRecenti = useMemo(()=>{
     setStore(ns);
   }
 
-  async function importaEventiSingoli(righe, tipoTabella=null){
-    return importProtetto(()=>importaEventiSingoliInterno(righe, tipoTabella));
+  async function importaEventiSingoli(righe, tipoTabella=null, destinazione=null){
+    return importProtetto(()=>importaEventiSingoliInterno(righe, tipoTabella, destinazione));
   }
-  async function importaEventiSingoliInterno(righe, tipoTabella=null){
+  async function importaEventiSingoliInterno(righe, tipoTabella=null, destinazione=null){
     segnaContestoLog("Importazione turni");
     // righe: [{ dateKey, modelloId }] -- righe senza modelloId finiscono tra i "non riconosciuti"
     // tipoTabella: "personale" -> calendario FU, "stella" -> calendario COT
@@ -7864,7 +7864,7 @@ const importsRecenti = useMemo(()=>{
     impostaDettaglioImport(dettaglio);
     if(!userId) throw erroreImport("Importazione non eseguita: utente non collegato. Accedi e riprova.");
     if(!righe?.length) throw erroreImport("Importazione non eseguita: nessun turno da importare.");
-    const calDest = tipoTabella==="stella" ? calStellaId : tipoTabella==="personale" ? calPersonaleId : calId;
+    const calDest = destinazione ? destinazione.calId : tipoTabella==="stella" ? calStellaId : tipoTabella==="personale" ? calPersonaleId : calId;
     if(!calDest){
       const nome = tipoTabella==="stella" ? NOME_CAL_TURNI_STELLA : NOME_CAL_TURNI_PERSONALI;
       throw erroreImport(`Importazione non eseguita: calendario "${nome}" non trovato. Se l'hai rinominato, aggiorna il nome in cima a 06-Logica.jsx.`);
@@ -7879,6 +7879,10 @@ const importsRecenti = useMemo(()=>{
     const nomeMod = (id) => { const m = modelli.find(x=>x.id===id); return m ? (m.titolo||m.label||"") : ""; };
     let nScritte = 0;
     for(const r of righe){
+      // File condiviso: vale il mese/anno scelto dall'utente.
+      if(destinazione && !r.dateKey.startsWith(`${destinazione.anno}-${String(destinazione.mese+1).padStart(2,"0")}-`)){
+        dettaglio.errori.push({ data:r.dateKey, titolo:"data fuori dal mese scelto: non importata" }); continue;
+      }
       if(!r.modelloId){ dettaglio.errori.push({ data:r.dateKey, titolo:"turno non riconosciuto (nessun modello associato)" }); continue; }
       const mod = modelli.find(m=>m.id===r.modelloId);
       if(!mod){ dettaglio.errori.push({ data:r.dateKey, titolo:"modello non trovato" }); continue; }

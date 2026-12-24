@@ -7,6 +7,7 @@
 import { useState, Fragment, createContext, useContext } from "react";
 import { classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
 import { ordinaModelliInGruppo, ordinaSezioni } from "./26-ordine-modelli";
+import { PerTitolo } from "./67-per-titolo";
 
 // Valori condivisi (ordine A/B, gruppi...) forniti una volta sola dalla schermata principale: cosi' ogni lista li trova da se'.
 export const ContestoTendine = createContext(null);
@@ -173,11 +174,15 @@ export function ElencoModelliTendine(props) {
               <span style={{ color: T.sub, fontWeight: 700, marginRight: 10 }}>{selezionati ? (<span title="modelli selezionati / modelli del gruppo"><b style={{ color: nSelB > 0 ? (props.accent || ctx.accent || T.text) : T.sub }}>{nSelB}</b>/{b.modelli.length}</span>) : b.modelli.length}</span>
               <span style={{ fontSize: 13 }}>{aperto ? "▼" : "▶"}</span>
             </div>
-            {aperto && b.modelli.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
+            {aperto && (props.perTitolo
+              ? <PerTitolo modelli={b.modelli} renderRiga={renderRiga} T={T} />
+              : b.modelli.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati)))}
           </Fragment>
         );
       })}
-      {senza.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
+      {props.perTitolo
+        ? <PerTitolo modelli={senza} renderRiga={renderRiga} T={T} />
+        : senza.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
     </div>
   );
 }

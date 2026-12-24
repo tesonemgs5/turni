@@ -42,7 +42,8 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
   const [periodo, setPeriodo] = useState(() => periodoIniziale()); // { n, unita }: per quanto tenerlo dopo il giorno dell'evento
   const [lavoro, setLavoro] = useState(false);
   const [esito, setEsito] = useState("");
-  const [fase, setFase] = useState("scelta"); // scelta | importazioni | collega
+  const [fase, setFase] = useState("scelta"); // scelta | importazioni | destinazione | collega
+  const [dest, setDest] = useState({ tipo: "", mese: "", anno: "", calId: "" });
   const occupato = useRef(false);
 
   // Legge i file ricevuti: all'avvio e ogni volta che l'app torna in primo piano.
@@ -129,7 +130,7 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
     setTimeout(() => setEsito(""), 3500);
   }
 
-  async function importaCon(tipo) {
+  async function importaCon(tipo, destinazione = null) {
     const voce = coda[0];
     if (!voce) return;
     setLavoro(true);
@@ -161,7 +162,7 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
       return;
     }
     try {
-      onImportFile({ tipo, file: risultato.file });
+      onImportFile({ tipo, file: risultato.file, destinazione });
       await scartaCondiviso(voce);
       setCoda((corrente) => corrente.slice(1));
       setFase("scelta");
@@ -264,6 +265,41 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
     </button>
   );
 
+  if (fase === "destinazione") {
+    const calendari = (store && store.calendars) || [];
+    const pronto = dest.mese !== "" && dest.anno !== "" && dest.calId !== "";
+    const tendina = (campo, etichetta, opzioni) => (
+      <label style={{ display: "block", fontSize: 13, fontWeight: 800, marginBottom: 10 }}>
+        {etichetta}
+        <select value={dest[campo]} onChange={(e) => setDest((d) => ({ ...d, [campo]: e.target.value }))}
+          style={{ display: "block", width: "100%", marginTop: 4, padding: 11, borderRadius: 10, fontSize: 15,
+            background: T.s2, color: T.text, border: `1px solid ${T.border}` }}>
+          <option value="">Scegli…</option>
+          {opzioni.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
+      </label>
+    );
+    return (
+      <div style={{ position: "fixed", inset: 0, zIndex: 100001, background: T.bg, color: T.text,
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}>
+        <div style={{ width: "100%", maxWidth: 420, background: T.surface, borderRadius: 16, padding: 18, boxSizing: "border-box" }}>
+          <div style={{ fontSize: 18, fontWeight: 900, marginBottom: 12 }}>Dove inserire gli eventi?</div>
+          {errori.length > 0 && <div role="alert" style={{ color: "#b91c1c", fontSize: 12, marginBottom: 10 }}>{errori.join(" · ")}</div>}
+          {tendina("mese", "Mese", NOMI_MESI_IT.map((n, i) => [String(i), n]))}
+          {tendina("anno", "Anno", [-1, 0, 1].map((d) => oggi.getFullYear() + d).map((a) => [String(a), a]))}
+          {tendina("calId", "Calendario", calendari.map((c) => [c.id, c.name]))}
+          <button type="button" disabled={lavoro || !pronto} onClick={() => importaCon(dest.tipo, {
+            mese: Number(dest.mese), anno: Number(dest.anno), calId: calendari.find((c) => String(c.id) === dest.calId)?.id,
+            nomeCal: calendari.find((c) => String(c.id) === dest.calId)?.name || "",
+          })} style={{ width: "100%", background: accent, color: "#fff", border: "none", borderRadius: 10, padding: 13,
+            fontWeight: 800, fontSize: 14, opacity: pronto ? 1 : 0.45 }}>Leggi il file</button>
+          <button type="button" disabled={lavoro} onClick={() => setFase("importazioni")} style={{ width: "100%", background: "transparent",
+            color: T.sub, border: "none", padding: 11, fontWeight: 800, fontSize: 14 }}>‹ Indietro</button>
+        </div>
+      </div>
+    );
+  }
+
   if (fase === "scelta" || fase === "importazioni") {
     const voce = coda[0];
     const azioni = [
@@ -312,7 +348,12 @@ export function RiceviDocumento({ T, accent, store, onImportFile, sospeso = fals
               </div>
               {azioni.map((azione) => (
                 <button key={azione.id} type="button" disabled={lavoro}
-                  onClick={() => importaCon(azione.id)} style={{
+                  onClick={() => {
+                    if (azione.id !== "personale" && azione.id !== "stella") { importaCon(azione.id); return; }
+                    setErrori([]);
+                    setDest({ tipo: azione.id, mese: "", anno: "", calId: "" });
+                    setFase("destinazione");
+                  }} style={{
                     display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
                     background: T.surface, color: T.text, border: `1px solid ${T.border}`,
                     borderRadius: 10, padding: 11, marginBottom: 7, cursor: lavoro ? "wait" : "pointer",
