@@ -13,14 +13,13 @@ export function PulsanteRiposiPI({ calcola, store, dark }) {
     catch { return { daUsare: [], persi: [] }; }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
-  const urgente = daUsare.some((x) => x.giorniRimasti !== null && x.giorniRimasti <= 30);
   const fg = dark ? "#f1f5f9" : "#0f172a";
   return (
     <>
       <button onClick={() => setAperto(true)} title="Riposi Piano Incentivante da usare"
-        style={{ background: urgente ? "#f59e0b" : (dark ? "#1e293b" : "#f1f5f9"), border: `1.5px solid ${urgente ? "#f59e0b" : (dark ? "#334155" : "#e2e8f0")}`,
+        style={{ background: aperto ? "#f59e0b" : (dark ? "#1e293b" : "#f1f5f9"), border: `1.5px solid ${aperto ? "#f59e0b" : (dark ? "#334155" : "#e2e8f0")}`,
           borderRadius: 20, padding: "2px 10px", cursor: "pointer", flexShrink: 0 }}>
-        <span style={{ color: urgente ? "#0f172a" : fg, fontSize: 11, fontWeight: 800 }}>P</span>
+        <span style={{ color: aperto ? "#0f172a" : fg, fontSize: 11, fontWeight: 800 }}>P</span>
       </button>
       {aperto && (
         <div onClick={() => setAperto(false)}
