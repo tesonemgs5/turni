@@ -2014,7 +2014,6 @@ export function ModelloSelector({ T, modelli = [], value, onChange, fasceAutomat
           ✕ Nessuno
         </button>
         <span style={{ flex: 1 }} />
-        <PulsanteOrdineAB />
       </div>
       <ElencoModelliTendine chiave="rotazione" modelli={modelli} renderRiga={pillola}
         stileContenitore={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 6, marginBottom: 0 }} />

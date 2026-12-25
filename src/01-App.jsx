@@ -775,7 +775,6 @@ function AppInterno({ session }){
             </div>
             {showModelloPicker==="quick"&&!quickModeModello?(
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                <PulsanteOrdineAB ordine={ordineModelli} onCambia={cambiaOrdineModelli} T={T} accent={accent}/>
                 <button onClick={()=>setShowImportaFotoDialog(true)} title="Importa da PDF o foto"
                   style={{background:"none",border:"none",color:accent,fontSize:20,cursor:"pointer",width:32}}>📷</button>
                 <button onClick={()=>setShowImportaTurniJsonDialog(true)}
@@ -785,7 +784,6 @@ function AppInterno({ session }){
               </div>
             ):showModelloPicker!=="quick"?(
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
-              <PulsanteOrdineAB ordine={ordineModelli} onCambia={cambiaOrdineModelli} T={T} accent={accent}/>
               <button onClick={()=>{
                   setEditModello(null);
                   setModelForm({titolo:"",tempo:"personalizzato",inizio:"",fine:"",coloreCustom:null,posizione:"",
@@ -829,7 +827,7 @@ function AppInterno({ session }){
               const modelliFiltrati = filtra(modelliPicker);
               if(modelliFiltrati.length===0) return <NessunModello T={T}/>;
               return (
-              <ElencoModelliTendine perTitolo chiave="scegli" modelli={modelliFiltrati} ordine={ordineModelli} calId={calId} mainCalId={mainCalId}
+              <ElencoModelliTendine chiave="scegli" modelli={modelliFiltrati} ordine={ordineModelli} calId={calId} mainCalId={mainCalId}
                 gruppiDelCalendario={gruppiDelCalendario} gruppi={gruppi} cercando={cercando} T={T}
                 renderRiga={(m,i,arr)=>{
                   const c=m.coloreCustom||colByTime(m.inizio);

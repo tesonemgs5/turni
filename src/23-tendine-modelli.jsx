@@ -6,8 +6,7 @@
 // Serve a tutte le liste che richiamano i modelli (selettori, colori, rotazioni, report...), cosi' hanno lo stesso sistema.
 import { useState, Fragment, createContext, useContext } from "react";
 import { classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
-import { ordinaModelliInGruppo, ordinaSezioni } from "./26-ordine-modelli";
-import { PerTitolo } from "./67-per-titolo";
+import { ordinaModelliInGruppo, ordinaSezioni, calcolaOrdineModelli } from "./26-ordine-modelli";
 
 // Valori condivisi (ordine A/B, gruppi...) forniti una volta sola dalla schermata principale: cosi' ogni lista li trova da se'.
 export const ContestoTendine = createContext(null);
@@ -69,13 +68,23 @@ export function PulsanteOrdineAB(props) {
 export function ElencoModelliTendine(props) {
   const ctx = useContext(ContestoTendine) || {};
   const { modelli, calId, cercando, chiave, renderRiga, estrai, stileContenitore, selezionati, onSelezionaGruppo, soloInTesta, ordineElenco, valoreDi } = props;
-  const ordine = props.ordine ?? ctx.ordine, mainCalId = props.mainCalId ?? ctx.mainCalId, gruppiDelCalendario = props.gruppiDelCalendario || ctx.gruppiDelCalendario, gruppi = props.gruppi || ctx.gruppi, T = props.T || ctx.T;
+  // Ogni menu ricorda la SUA scelta A/B; finche' non si tocca il pulsante segue l'ordine generale.
+  // ordineFisso: il menu ha gia' un suo pulsante A/B fuori dall'elenco.
+  const LS_ORD = "turnipm_ordine_menu_" + (chiave || "x");
+  const [scelte, setScelte] = useState({});
+  const leggiScelta = () => { try { const v = localStorage.getItem(LS_ORD); return v === "A" || v === "B" ? v : null; } catch (e) { return null; } };
+  const scelta = props.ordineFisso ? null : (scelte[LS_ORD] ?? leggiScelta());
+  const cambiaOrdineMenu = (o) => { setScelte((s) => ({ ...s, [LS_ORD]: o })); try { localStorage.setItem(LS_ORD, o); } catch (e) {} };
+  const ordine = scelta ?? props.ordine ?? ctx.ordine, mainCalId = props.mainCalId ?? ctx.mainCalId, gruppiDelCalendario = props.gruppiDelCalendario || ctx.gruppiDelCalendario, gruppi = props.gruppi || ctx.gruppi, T = props.T || ctx.T;
   const LS = "turnipm_tendine_aperte_" + (chiave || "x");
   const [aperte, setAperte] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem(LS) || "[]")); } catch (e) { return new Set(); } });
   const salva = (s) => { setAperte(s); try { localStorage.setItem(LS, JSON.stringify([...s])); } catch (e) {} };
   // ordineElenco (opzionale, A/B/Q): cartelle e modelli seguono questo ordine invece di quello salvato (es. il report segue «Per modello»).
-  const sezioni = costruisciSezioni({ modelli, ordine, calId, mainCalId, gruppiDelCalendario, gruppi, cercando, estrai });
-  const { blocchi, senza } = (ordineElenco && !cercando) ? ordinaSezioni(sezioni, ordineElenco, valoreDi, estrai) : sezioni;
+  const inOrdine = scelta && !cercando
+    ? calcolaOrdineModelli((modelli || []).filter(Boolean).map((x) => ({ ...(estrai ? estrai(x) : x), _voce: x })), ordine).map((m) => m._voce)
+    : modelli;
+  const sezioni = costruisciSezioni({ modelli: inOrdine, ordine, calId, mainCalId, gruppiDelCalendario, gruppi, cercando, estrai });
+  const { blocchi, senza } = (ordineElenco && !scelta && !cercando) ? ordinaSezioni(sezioni, ordineElenco, valoreDi, estrai) : sezioni;
   const chiavi = blocchi.map((b) => b.key);
   const ordinati = [...blocchi.flatMap((b) => b.modelli), ...senza];
   const toggle = (k) => { const s = new Set(aperte); if (s.has(k)) s.delete(k); else s.add(k); salva(s); };
@@ -90,7 +99,7 @@ export function ElencoModelliTendine(props) {
   const inTestaSet = soloInTesta ? new Set(soloInTesta) : null;
   const selBase = (!cercando && selSet.size > 0) ? ordinati.filter((m) => { const id = (estrai ? estrai(m) : m).id; return selSet.has(id) && (!inTestaSet || inTestaSet.has(id)); }) : [];
   // Con ordineElenco (es. il report) anche i selezionati seguono quell'ordine, non quello A/B del dispositivo.
-  const critSel = (ordineElenco && !cercando) ? ordineElenco : ordine;
+  const critSel = (ordineElenco && !scelta && !cercando) ? ordineElenco : ordine;
   const selLista = (critSel === "A" || critSel === "Q")
     ? selBase.map((m, i) => ({ m, i })).sort((a, b) => {
         const ma = estrai ? estrai(a.m) : a.m;
@@ -129,12 +138,15 @@ export function ElencoModelliTendine(props) {
   };
   return (
     <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, overflow: "hidden", marginBottom: 12, ...(stileContenitore || {}) }}>
-      {haSezioniApribili && (
-        <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 12px", background: T.surface, borderBottom: `1px solid ${T.border}`, width: "100%", boxSizing: "border-box" }}>
-          <button onClick={impostaTutteAperte}
-            style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8, color: T.text, padding: "5px 10px", cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
-            {tutteAperte ? "▶ Chiudi tutti" : "▼ Apri tutti"}
-          </button>
+      {(haSezioniApribili || !props.ordineFisso) && (
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "6px 12px", background: T.surface, borderBottom: `1px solid ${T.border}`, width: "100%", boxSizing: "border-box" }}>
+          {!props.ordineFisso && <PulsanteOrdineAB ordine={ordine} onCambia={cambiaOrdineMenu} T={T} />}
+          {haSezioniApribili && (
+            <button onClick={impostaTutteAperte}
+              style={{ background: T.s2, border: `1px solid ${T.border}`, borderRadius: 8, color: T.text, padding: "5px 10px", cursor: "pointer", fontWeight: 800, fontSize: 12 }}>
+              {tutteAperte ? "▶ Chiudi tutti" : "▼ Apri tutti"}
+            </button>
+          )}
         </div>
       )}
       {selLista.length > 0 && (
@@ -174,15 +186,11 @@ export function ElencoModelliTendine(props) {
               <span style={{ color: T.sub, fontWeight: 700, marginRight: 10 }}>{selezionati ? (<span title="modelli selezionati / modelli del gruppo"><b style={{ color: nSelB > 0 ? (props.accent || ctx.accent || T.text) : T.sub }}>{nSelB}</b>/{b.modelli.length}</span>) : b.modelli.length}</span>
               <span style={{ fontSize: 13 }}>{aperto ? "▼" : "▶"}</span>
             </div>
-            {aperto && (props.perTitolo
-              ? <PerTitolo modelli={b.modelli} renderRiga={renderRiga} T={T} />
-              : b.modelli.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati)))}
+            {aperto && b.modelli.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
           </Fragment>
         );
       })}
-      {props.perTitolo
-        ? <PerTitolo modelli={senza} renderRiga={renderRiga} T={T} />
-        : senza.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
+      {senza.map((m) => renderRiga(m, ordinati.indexOf(m), ordinati))}
     </div>
   );
 }

@@ -1,5 +1,15 @@
 [
   {
+    "n": 21,
+    "data": "2026-12-26",
+    "titolo": "Ordine dei modelli",
+    "righe": [
+      "Niente più sottogruppi per nome: ogni modello ha la sua riga.",
+      "Ogni menu ha il suo tasto A/B e ricorda la scelta.",
+      "Le postazioni vanno di 100 in 100 (si aggiornano al primo spostamento)."
+    ]
+  },
+  {
     "n": 20,
     "data": "2026-12-25",
     "titolo": "Verifica aggiornamento",

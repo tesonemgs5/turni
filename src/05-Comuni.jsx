@@ -1321,7 +1321,7 @@ export function TurnazioneConfigCard({T, r, cfg, data, modelli, modelliOrdinati,
                   // «seleziona / deseleziona tutto il gruppo» e il conteggio selezionati/totale; in testa la tendina SELEZIONATI.
                   return (
                     <CercaModelli T={T}>{(filtra,cercando)=>(
-                      <ElencoModelliTendine chiave={"turnazione_"+r.id+"_"+f.key} modelli={filtra(modelliPerLista)} ordine={ordineLista} cercando={cercando} selezionati={attiviIds} soloInTesta={presentiIds}
+                      <ElencoModelliTendine chiave={"turnazione_"+r.id+"_"+f.key} modelli={filtra(modelliPerLista)} ordineFisso ordine={ordineLista} cercando={cercando} selezionati={attiviIds} soloInTesta={presentiIds}
                         onSelezionaGruppo={(ms, seleziona)=>setGruppoModelli(ms.map(x=>x.id), seleziona ? f.key : "", f.key)}
                         stileContenitore={{border:"none",borderRadius:6,marginBottom:0}}
                         renderRiga={(m)=>{
@@ -2729,7 +2729,6 @@ export function ColorPickerModal({T, cur, onPick, onClose, coloriUsati=null, tit
                       placeholder="🔎 Cerca modello o orario..."
                       style={{flex:1,minWidth:0,boxSizing:"border-box",fontSize:12,color:T.text,background:T.s2,
                         border:`1px solid ${T.border}`,borderRadius:8,padding:"7px 9px",outline:"none"}}/>
-                    <PulsanteOrdineAB/>
                   </div>
                   {cals.length>1&&(
                     <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:6}}>

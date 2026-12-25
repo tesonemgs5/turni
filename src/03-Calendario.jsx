@@ -1147,7 +1147,6 @@ export default function VistaCalendario({ C }){
                   .filter(g=>g.modelli.length>0);
                 return (
                 <div style={{display:"flex",flexDirection:"column",gap:14}}>
-                  <div style={{display:"flex",justifyContent:"flex-end"}}><PulsanteOrdineAB/></div>
                   {!isTurnazione&&(
                     <div style={{background:T.surface,border:`1px solid ${T.border}`,borderRadius:14,overflow:"hidden"}}>
                       <div data-premi="1" onClick={()=>updateConteggioConfig(reportId, {...cfg, modelliInclusi: inclusi.length===0 ? ["__nessuno__"] : []})}

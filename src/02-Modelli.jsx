@@ -17,7 +17,6 @@ import { CalBadge, SmartTimeInput, AutocompleteInput, ColorPickerModal,
   NAV_HEIGHT_CSS, nomeDelColore, ConfermaEliminazione, preparaFixCursore,
   modelloVisibileInCalendario, CercaModelli, NessunModello } from "./05-Comuni";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
-import { PerTitolo } from "./67-per-titolo";
 import { ModelloCard, ModelForm, RotazioneCard, RotazioneForm, ModelloSelector,
   GrigliaRotazione, NLRSScalanteView, DomenicheView, NLRSView, ReperibilitaView } from "./04-Rotazione";
 import { ImportaTurniJsonDialog, ImportaFotoDialog } from "./07-Turni";
@@ -873,8 +872,7 @@ export default function VistaModelli({ C }){
                   {sequenza.map(it=> it.tipo==="gruppo" ? (
                     <Fragment key={it.sz.key}>
                       {intestazione(it.sz)}
-                      {!gruppiChiusi.has(it.sz.key) && <PerTitolo T={T} attivo={!modalitaSpostamento} modelli={modelliPerBlocco.get(it.sz.key)||[]}
-                        renderRiga={m=>renderModello(m, ordinati.indexOf(m), ordinati)}/>}
+                      {!gruppiChiusi.has(it.sz.key) && (modelliPerBlocco.get(it.sz.key)||[]).map(m=>renderModello(m, ordinati.indexOf(m), ordinati))}
                     </Fragment>
                   ) : renderModello(it.m, ordinati.indexOf(it.m), ordinati))}
                   {calId!==null&&!q&&(
@@ -1233,7 +1231,6 @@ export default function VistaModelli({ C }){
                 if(gruppiColorePerCalendario.length===0) return <NessunModello T={T}/>;
                 return (
                   <div style={{display:"flex",flexDirection:"column",gap:14}}>
-                    <div style={{display:"flex",justifyContent:"flex-end"}}><PulsanteOrdineAB ordine={ordineModelli} onCambia={cambiaOrdineModelli} T={T} accent={accent}/></div>
                     {gruppiColorePerCalendario.map(({cal, modelli:modelliCal})=>{
                       const idsSel = snapSelColoreRef.current.ids;
                       const assegnati = (idsSel && idsSel.size>0) ? modelliCal.filter(x=>idsSel.has(x.id)) : [];
@@ -3260,7 +3257,6 @@ export default function VistaModelli({ C }){
                 if(modelliFiltrati.length===0) return <NessunModello T={T}/>;
                 return (
                 <>
-                <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><PulsanteOrdineAB/></div>
                 <ElencoModelliTendine chiave="evento_cambia" modelli={modelliFiltrati} cercando={cercando}
                   stileContenitore={{display:"flex",gap:6,flexWrap:"wrap",padding:6}} renderRiga={(m)=>{
                     const c=m.coloreCustom||colByTime(m.inizio);
@@ -3307,7 +3303,6 @@ export default function VistaModelli({ C }){
                 const modelliFiltrati = form.modelloId ? modelliDelCal.filter(m=>m.id===form.modelloId) : filtra(modelliDelCal);
                 return (
                 <>
-                {!form.modelloId&&<div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><PulsanteOrdineAB/></div>}
                 {(()=>{
                 const pillolaModello=(m)=>{
                     const c=m.coloreCustom||colByTime(m.inizio);
