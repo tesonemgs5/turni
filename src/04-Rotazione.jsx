@@ -4,6 +4,7 @@ import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45
 import { righeStoricoDaDiff, aggiungiAlloStorico } from "./50-storico-eventi.js";
 import { controlliCoerenza } from "./51-controlli-coerenza.js";
 import { calcolaOrdineVisuale } from "./26-ordine-modelli.js";
+import { ordineAttivo } from "./21-ordine.js";
 import { aggiornaRegistroEventi, eventiScomparsi, motivoAllarmeRimozione, registraAllarmeDati, impostaRegistratoreAllarmi } from "./47-allarme-dati.js";
 import { ElencoModelliTendine, PulsanteOrdineAB } from "./23-tendine-modelli";
 import { ColorPickerModal, nomeDelColore as nomeDelColoreShared, ConfermaEliminazione, preparaFixCursore, SmartTimeInput } from "./05-Comuni";
@@ -1477,6 +1478,9 @@ function diffEventi(prec, nuovo) {
   };
 }
 
+// Postazione come si legge nel Log: A.000100, B.000200...
+const postazione = (n) => `${ordineAttivo()}.${String(n ?? 0).padStart(6, "0")}`;
+
 function diffModelli(prec, nuovo) {
   const A = new Map((prec.modelli || []).map(m => [String(m.id), m]));
   const B = new Map((nuovo.modelli || []).map(m => [String(m.id), m]));
@@ -1489,8 +1493,10 @@ function diffModelli(prec, nuovo) {
     const cambi = [];
     for (const f of CAMPI_MODELLO) if (!uguali(a[f], b[f])) cambi.push(`${f}: ${fmtVal(a[f])}→${fmtVal(b[f])}`);
     if (cambi.length) { mod.push(`~ ${nome(b)}: ${cambi.join("; ")}`); ids.push(id); }
-    if (!uguali(a.sortOrder ?? 0, b.sortOrder ?? 0)) {
-      riord.push(`↕ ${nome(b)}: posizione ${fmtVal(a.sortOrder ?? 0)}→${fmtVal(b.sortOrder ?? 0)}`);
+    // Il passaggio A/B scambia soltanto le due postazioni in memoria: non e' uno spostamento.
+    const soloScambio = a.sortOrder === b.sortOrderAltro && a.sortOrderAltro === b.sortOrder;
+    if (!soloScambio && !uguali(a.sortOrder ?? 0, b.sortOrder ?? 0)) {
+      riord.push(`↕ ${nome(b)}: posizione ${postazione(a.sortOrder)}→${postazione(b.sortOrder)}`);
       if (!cambi.length) idsFac.push(id);
     }
   }

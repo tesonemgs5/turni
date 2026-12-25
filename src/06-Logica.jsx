@@ -9,7 +9,7 @@ import { registraErrorePersistenzaLocale, confermaPersistenzaLocale, leggiErrore
 import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from "./46-ripristino-backup.js";
 import { scriviEsitoImport } from "./22-backup-stato";
 import { ordineAttivo, impostaOrdineAttivo, posDaRiga, colonnePosizione, payloadPosCambiate, scambiaOrdini, mapGruppoDb, colGruppo, BANDA_A, classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
-import { stessoHexColore, calcolaOrdineModelli, calcolaOrdineVisuale, classificaFasciaOrariaModello, calcolaOrdineRiordinoFasce, tipoProtrazionePerTitolo } from "./26-ordine-modelli";
+import { stessoHexColore, calcolaOrdineModelli, calcolaOrdineVisuale, classificaFasciaOrariaModello, calcolaOrdineRiordinoFasce, tipoProtrazionePerTitolo, impostaOrdineCalendari } from "./26-ordine-modelli";
 import { calcolaAllineamentoColori } from "./13-allinea-colori";
 import { impostaInclusioneModelloReport, statoInclusioneModelloReport } from "./27-report-modelli";
 import { meseCorrenteReport, statoInizialeMeseReport } from "./28-periodo-report";
@@ -5244,42 +5244,7 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
   // }, [modelli, userId]);
 // #endregion
 
-// #region SEZIONE 13: CRUD MODELLI + COLORI
-// ═══════════════════════════════════════════════════════════════
-// Sistema di ordinamento a BLOCCHI CONTIGUI GLOBALI: ogni calendario occupa
-// un intervallo continuo di numeri (es. Turni 1-150, B 151-190, C 191-250),
-// nell'ordine in cui i calendari sono elencati in Impostazioni (store.calendars,
-// già ordinato per sort_order). Il sortOrder di un modello è quindi univoco
-// su TUTTA l'app, non solo dentro il suo calendario: inserire un modello in
-// mezzo al blocco di un calendario fa scalare di +1 anche tutti i modelli
-// dei calendari successivi, per mantenere i blocchi sempre contigui e senza
-// sovrapposizioni. Le frecce ↑↓ restano vincolate a muovere un modello solo
-// dentro il blocco del proprio calendario (non lo fanno mai "sconfinare" nel
-// blocco di un altro), ma il numero assoluto risultante riflette lo shift
-// globale se necessario.
-// Chiave di raggruppamento colore (confronto case-insensitive: "#FFEB3C" e
-// "#ffeb3c" sono lo stesso colore).
-// ── Rinumerazione GLOBALE a blocchi contigui. "ordiniPerCalendario" è una
-// Map calendarId -> array di modelli di quel calendario, già nell'ordine
-// interno desiderato dal chiamante (per orario in caso di inserimento/
-// modifica, o l'ordine con cui erano già visti in caso di riordino "silenzioso").
-// "calendarsOrdinati" è l'elenco dei calendarId nell'ordine di Impostazioni:
-// determina QUALE blocco viene prima. I calendari non presenti in
-// ordiniPerCalendario (non toccati da questa operazione) mantengono il loro
-// ordine interno attuale, letto da "prev".
-// Dimensione del blocco riservato a ciascun calendario nella numerazione
-// globale dei modelli. Il PRIMO calendario in Impostazioni è il numero 1
-// (non 0), il secondo è il 2, ecc. Ogni calendario N riceve il blocco
-// N*1000+1 .. N*1000+999:
-//   calendario 1 (es. TURNI)       -> 1001-1999
-//   calendario 2 (es. FURERIA)     -> 2001-2999
-//   calendario 3 (es. PROGRAMMAZIONE) -> 3001-3999
-//   calendario 4 (es. COT)         -> 4001-4999
-//   calendario 5 (es. MARY)        -> 5001-5999
-//   calendario 6                   -> 6001-6999
-// e così via. 999 posizioni utili per calendario: margine ampio per
-// crescere senza mai far sconfinare un blocco nell'altro.
-const BLOCCO_POSIZIONI_CALENDARIO = 1000000;
+// Postazioni dei modelli: ogni calendario ha il suo elenco, che parte da 100.
 // Distanza "normale" tra due modelli vicini: lascia buchi per inserire in mezzo.
 const PASSO_POSIZIONI = 100;
 
@@ -5333,8 +5298,8 @@ function posizionaInOrdine(modelliAll, nuovo, targetCalId, calendarsOrdinati, ma
 }
 
 // Posizioni di un calendario: sempre a passi di 100 (100, 200, 300...) nell'ordine dato.
-function assegnaPosizioni(ordine, base){
-  return ordine.map((m,i)=>base + PASSO_POSIZIONI*(i+1));
+function assegnaPosizioni(ordine){
+  return ordine.map((m,i)=>PASSO_POSIZIONI*(i+1));
 }
 
 function ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId){
@@ -5347,13 +5312,11 @@ function ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario,
   });
   const nuoviValori = new Map();
   for(let i=0; i<calendarsOrdinati.length; i++){
-    const numeroCalendario = i+1; // il primo calendario è il numero 1
     const cId = calendarsOrdinati[i];
     const ordineBlocco = ordiniPerCalendario.has(cId)
       ? ordiniPerCalendario.get(cId)
       : calcolaOrdineModelli(prev.filter(m=>(m.calendarId||mainCalId)===cId));
-    const base = numeroCalendario*BLOCCO_POSIZIONI_CALENDARIO;
-    const valori = assegnaPosizioni(ordineBlocco, base);
+    const valori = assegnaPosizioni(ordineBlocco);
     ordineBlocco.forEach((m, idx)=>{ nuoviValori.set(m.id, valori[idx]); });
   }
   return prev.map(m=> nuoviValori.has(m.id) ? {...m, sortOrder:nuoviValori.get(m.id)} : m);
@@ -5361,10 +5324,11 @@ function ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario,
 
 // Elenco completo (tutti i calendari insieme), usato dove serve una vista
 // globale — es. il ripristino da backup, o quando calId===null ("tutti").
-const modelliOrdinati = useMemo(()=>calcolaOrdineVisuale(modelli, gruppi, mainCalId), [modelli, gruppi, mainCalId]);
+impostaOrdineCalendari((store.calendars||[]).map(c=>c.id), mainCalId);
+const modelliOrdinati = useMemo(()=>calcolaOrdineVisuale(modelli, gruppi, mainCalId), [modelli, gruppi, mainCalId, store.calendars]);
 // Ordine dei modelli per FASCE ORARIE (sistema B), sempre B a prescindere da cosa si vede sul dispositivo:
 // e' quello che decide l'ordine degli eventi nello stesso giorno (dopo l'ordine dei calendari).
-const modelliOrdinatiB = useMemo(()=>calcolaOrdineVisuale(modelli, gruppi, mainCalId, "B"), [modelli, gruppi, mainCalId]);
+const modelliOrdinatiB = useMemo(()=>calcolaOrdineVisuale(modelli, gruppi, mainCalId, "B"), [modelli, gruppi, mainCalId, store.calendars]);
 
 const importsRecenti = useMemo(()=>{
   // Raggruppa per (calendario, importId): serve a tutti e 3 i dialog di import.

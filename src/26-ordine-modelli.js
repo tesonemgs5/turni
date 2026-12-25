@@ -33,6 +33,14 @@ export function raggruppaPerColore(lista){
   return out;
 }
 
+// Le postazioni ripartono da 100 in ogni calendario: con piu' calendari insieme si ordina prima per calendario.
+let posCalendari = new Map(), calPrincipale = null;
+export function impostaOrdineCalendari(ids, principale){
+  posCalendari = new Map((ids||[]).map((id,i)=>[id,i]));
+  calPrincipale = principale || null;
+}
+const rangoCalendario = (m)=>{ const r = posCalendari.get(m.calendarId||calPrincipale); return r===undefined ? posCalendari.size : r; };
+
 // ordineForzato (facoltativo, "A" o "B"): usa le posizioni di QUELL'ordine invece di quello scelto sul dispositivo.
 // sortOrder = posizione dell'ordine attivo, sortOrderAltro = posizione dell'altro.
 export function calcolaOrdineModelli(sottoinsieme, ordineForzato){
@@ -40,6 +48,8 @@ export function calcolaOrdineModelli(sottoinsieme, ordineForzato){
   const ord = ordineForzato || attivo;
   const pos = (m)=> ((ord===attivo ? m.sortOrder : m.sortOrderAltro) || 0);
   return [...(sottoinsieme||[])].filter(Boolean).sort((a,b)=>{
+    const ca = rangoCalendario(a), cb = rangoCalendario(b);
+    if(ca!==cb) return ca-cb;
     const sa = pos(a), sb = pos(b);
     if(sa!==sb) return sa-sb;
     const fa = classificaFasciaOrariaModello(a);
