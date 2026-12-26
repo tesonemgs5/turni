@@ -565,7 +565,7 @@ export default function VistaCalendario({ C }){
               style={{background:isT?(dark?"#1a2f50":"#dbeafe"):(bgGiorno(key,isSun,isH)||T.surface),
                 cursor:"pointer",display:"flex",flexDirection:"column",overflow:"hidden",position:"relative",isolation:"isolate",
                 borderTop:"none"}}>
-              {qNum&&!isT&&(
+              {qNum&&(
                 // Numero romano "camaleonte" tono su tono: inversione (mix-blend-mode: difference) con trasparenza (opacity) = vira lo sfondo verso il suo opposto, visibile ma non troppo. Al CENTRO e SOPRA gli eventi
                 // (zIndex 2), così resta sempre visibile anche nei giorni con eventi.
                 <div style={{position:"absolute",left:0,right:0,top:0,bottom:0,

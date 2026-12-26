@@ -92,24 +92,6 @@ function Barra({ frazione }) {
   )
 }
 
-function Riga({ passo, fatto, corrente }) {
-  let icona
-  if (fatto) {
-    icona = <svg width="22" height="22" viewBox="0 0 24 24" fill={C.blu} aria-label="fatto"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" /></svg>
-  } else if (corrente) {
-    icona = <svg width="20" height="20" viewBox="0 0 24 24" style={{ animation: "agg-ruota 1s linear infinite" }} aria-label="in corso"><circle cx="12" cy="12" r="9" fill="none" stroke={C.primario} strokeWidth="2.5" strokeDasharray="42 60" strokeLinecap="round" /></svg>
-  } else {
-    icona = <svg width="22" height="22" viewBox="0 0 24 24" fill={C.grigio} aria-label="da fare"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" /></svg>
-  }
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "4px 0", fontSize: 16 }}>
-      <div style={{ width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center" }}>{icona}</div>
-      <div style={{ flex: 1 }}>{passo.etichetta}</div>
-      <div>{formatoMb(passo.size)} MB</div>
-    </div>
-  )
-}
-
 function etichettaStato(s) {
   if (s.fase === "errore") return `Aggiornamento non riuscito: ${s.errore || "errore"}`
   if (s.fase === "installatore") return "Aggiornamento scaricato. Apertura del programma di installazione…"
@@ -118,33 +100,28 @@ function etichettaStato(s) {
   return s.dettaglio ? `Preparazione… ${s.dettaglio}` : "Preparazione…"
 }
 
+// Il download NON blocca l'app: riquadro piccolo sopra la barra in basso, il resto resta toccabile.
 export function DialogoDownload({ stato, onAnnulla, onChiudi, onRiprova }) {
   const s = stato || {}
-  const passi = s.passi || []
   const errore = s.fase === "errore"
   const finito = s.fase === "installatore"
-  const indeterminata = s.fase === "applico" || s.fase === "preparazione" || s.fase === "installatore"
+  const indeterminata = s.fase === "applico" || s.fase === "preparazione" || finito
   return (
-    <Scheda>
-      <div style={{ fontSize: 24, lineHeight: "32px", marginBottom: 16 }}>Download dell’aggiornamento</div>
-      {s.intestazione ? <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{s.intestazione}</div> : null}
-      <div style={{ fontSize: 16, lineHeight: "24px" }}>{etichettaStato(s)}</div>
-      {passi.length > 0 ? (
-        <div style={{ marginTop: 8, maxHeight: 240, overflowY: "auto" }}>
-          {passi.map((p, i) => (
-            <Riga key={p.asset + i} passo={p} fatto={finito || i < (s.fatti || 0)} corrente={!errore && i === (s.fatti || 0)} />
-          ))}
+    <div role="status" style={{ position: "fixed", left: 8, right: 8, bottom: "calc(env(safe-area-inset-bottom, 0px) + 64px)", zIndex: 9999,
+      margin: "0 auto", maxWidth: 560, boxSizing: "border-box", padding: "10px 14px", borderRadius: 16,
+      background: C.sfondo, color: C.testo, fontFamily: FONT, boxShadow: "0 4px 18px rgba(0,0,0,0.35)" }}>
+      <style>{ANIMAZIONI}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: "18px" }}>
+          {s.intestazione ? <div style={{ fontWeight: 700 }}>{s.intestazione}</div> : null}
+          <div>{etichettaStato(s)}</div>
         </div>
-      ) : null}
-      {errore ? null : (
-        <div style={{ marginTop: 16 }}><Barra frazione={indeterminata ? null : s.frazione} /></div>
-      )}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 24 }}>
         {errore ? <button style={bTesto} onClick={onRiprova}>Riprova</button> : null}
         {errore || finito
           ? <button style={bTesto} onClick={onChiudi}>Chiudi</button>
           : <button style={bTesto} onClick={onAnnulla}>Annulla</button>}
       </div>
-    </Scheda>
+      {errore ? null : <div style={{ marginTop: 6 }}><Barra frazione={indeterminata ? null : s.frazione} /></div>}
+    </div>
   )
 }
