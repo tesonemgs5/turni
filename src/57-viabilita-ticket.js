@@ -40,3 +40,11 @@ export function assegnaModelliAFascia(fasce, idFascia, modelli) {
     ? { ...f, modelli: [...nuovi] }
     : { ...f, modelli: (f.modelli || []).filter((id) => !nuovi.has(id)) });
 }
+
+// Viabilita' con un sottomenu per importo (10€, 15€...): la scelta e' UNA sola (Escluso oppure l'importo).
+// Ritorna le voci {sm, key, nome} oppure null se il report non e' fatto cosi'.
+export function vociViabilita(report, sottomenu) {
+  if (!/viabilit/i.test(`${report.type || ""} ${report.label || ""}`) || !(sottomenu || []).length) return null;
+  if (!sottomenu.every((sm) => sm.tipo === "libero" && (sm.gruppi || []).length === 1)) return null;
+  return sottomenu.map((sm) => ({ sm, key: sm.gruppi[0].key, nome: sm.nome || sm.gruppi[0].label || "Sottomenu" }));
+}

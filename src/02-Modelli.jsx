@@ -1,4 +1,5 @@
     import { formatoOraModifica } from "./40-cronologia-report";
+import { vociViabilita } from "./57-viabilita-ticket";
 import { FILTRI_LOG, categoriaLog, voceInFiltro, iconaLog, eVoceDiario } from "./52-categorie-log.js";
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import {
@@ -3949,6 +3950,12 @@ export default function VistaModelli({ C }){
             const cfgReport = getConteggioConfig(r.id, r.type);
             const sottomenuTutti = cfgReport.sottomenu||[];
             const smEspanso = sottomenuEspansoEvento[r.id]||null;
+            const voci = vociViabilita(r, sottomenuTutti);
+            const voce = voci && inclusoEffettivo ? voci.find(v=>((overrideR.sottomenu||{})[v.sm.id]||(v.sm.assegnazioni||{})[modelloCorrente?.id])===v.key) : null;
+            const scegliVoce = (scelta)=>{
+              setOverrideStato(r.id, scelta ? "incluso" : "escluso");
+              voci.forEach(v=>setOverrideSottomenu(r.id, v.sm.id, scelta && v.sm.id===scelta.sm.id ? v.key : "__nessuno__"));
+            };
             const haOverride = !!overrideAttuale || (r.type==="turnazione" && !!(form.categoriaTurno||form.categoriaAppAuto||form.turnoVuoto||form.appAutoVuoto));
             return (
               <div key={r.id} style={{background:inclusoEffettivo?accent+"1f":T.s2,borderRadius:10,overflow:"hidden"}}>
@@ -3959,14 +3966,24 @@ export default function VistaModelli({ C }){
                   <span style={{fontSize:13,fontWeight:700,color:T.text}}>{r.label}</span>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
                     <span style={{fontSize:11,fontWeight:800,color:inclusoEffettivo?accent:T.sub}}>
-                      {inclusoEffettivo?"✓ Incluso":"Escluso"}
+                      {inclusoEffettivo?`✓ ${voce?voce.nome:"Incluso"}`:"Escluso"}
                     </span>
                     <span style={{fontSize:11,color:T.sub,padding:"2px 4px"}}>{espanso?"▲":"▼"}</span>
                   </div>
                 </button>
                 {espanso && (
                   <div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:8}}>
-                    <div style={{display:"flex",gap:6}}>
+                    {voci && (
+                      <div style={{display:"flex",gap:6}}>
+                        {[["esc","Escluso",!inclusoEffettivo,()=>scegliVoce(null)],
+                          ...voci.map(v=>[v.sm.id,v.nome,voce===v,()=>scegliVoce(v)])].map(([k,l,sel,fn])=>(
+                              <button key={k} type="button" onClick={fn}
+                                style={{ flex: 1, padding: "10px 4px", borderRadius: 8, cursor: "pointer", fontWeight: 800, fontSize: 12, border: "none",
+                                  background: sel ? accent : T.surface, color: sel ? "#fff" : T.sub }}>{l}</button>
+                        ))}
+                      </div>
+                    )}
+                    {!voci && <div style={{display:"flex",gap:6}}>
                       {[["incluso","Incluso"],["escluso","Escluso"]].map(([v,l])=>(
                         <button key={v} onClick={()=>setOverrideStato(r.id, overrideAttuale===v ? null : v)}
                           style={{flex:1,padding:"7px 4px",borderRadius:8,cursor:"pointer",
@@ -3974,7 +3991,7 @@ export default function VistaModelli({ C }){
                             background:overrideAttuale===v?accent:T.surface,
                             color:overrideAttuale===v?"#fff":T.sub}}>{l}</button>
                       ))}
-                    </div>
+                    </div>}
                     {!overrideAttuale && (
                       <div style={{fontSize:10,color:T.sub}}>
                         Segue il modello: attualmente {inclusoDalModello?"incluso":"escluso"} in questo report.
@@ -4019,7 +4036,7 @@ export default function VistaModelli({ C }){
                         </div>
                       );
                     })()}
-                    {sottomenuTutti.map((sm,idxSm)=>{
+                    {!voci && sottomenuTutti.map((sm,idxSm)=>{
                       const smAperto = smEspanso===sm.id;
                       const gestisceGruppi = sm.tipo==="libero" && (sm.gruppi||[]).length>0;
                       const gruppoScelto = (overrideR.sottomenu||{})[sm.id]||"";

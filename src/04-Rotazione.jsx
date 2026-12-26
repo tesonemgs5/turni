@@ -1,3 +1,4 @@
+import { vociViabilita } from "./57-viabilita-ticket";
 import { chiaveArchivioLocale, normalizzaChiaveArchivio } from "./48-archivio-locale.js";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { confermaPersistenzaLocale, registraErrorePersistenzaLocale } from "./45-persistenza-locale.js";
@@ -2455,6 +2456,10 @@ export function ModelForm({
                   const cfgReport = getConteggioConfig(r.id, r.type);
                   const sottomenuReport = cfgReport.sottomenu || [];
                   const smEspanso = sottomenuEspanso[r.id] || null;
+                  const voci = vociViabilita(r, sottomenuReport);
+                  const voce = voci && incluso ? voci.find(v => (form.id ? (v.sm.assegnazioni || {})[form.id] : (pend(r).sottomenu || {})[v.sm.id]) === v.key) : null;
+                  const scegliVoce = (scelta) => patch(r, { incluso: !!scelta,
+                    sottomenu: Object.fromEntries(voci.map(v => [v.sm.id, scelta && v.sm.id === scelta.sm.id ? v.key : null])) });
                   return (
                     <div key={r.id} style={{ background: incluso ? accent + "1f" : T.s2, borderRadius: 10, overflow: "hidden" }}>
                       <button type="button" onClick={() => setReportEspanso(espanso ? null : r.id)}
@@ -2464,12 +2469,22 @@ export function ModelForm({
                         <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>{r.label}</span>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span style={{ fontSize: 11, fontWeight: 800, color: incluso ? accent : T.sub }}>
-                            {incluso ? "✓ Incluso" : "Escluso"}
+                            {incluso ? `✓ ${voce ? voce.nome : "Incluso"}` : "Escluso"}
                           </span>
                           <span style={{ fontSize: 11, color: T.sub, padding: "2px 4px" }}>{espanso ? "▲" : "▼"}</span>
                         </div>
                       </button>
-                      {espanso && (
+                      {espanso && voci && (
+                        <div style={{ padding: "0 12px 12px", display: "flex", gap: 6 }}>
+                          {[["esc", "Escluso", !incluso, () => scegliVoce(null)],
+                            ...voci.map(v => [v.sm.id, v.nome, voce === v, () => scegliVoce(v)])].map(([k, l, sel, fn]) => (
+                              <button key={k} type="button" onClick={fn}
+                                style={{ flex: 1, padding: "10px 4px", borderRadius: 8, cursor: "pointer", fontWeight: 800, fontSize: 12, border: "none",
+                                  background: sel ? accent : T.surface, color: sel ? "#fff" : T.sub }}>{l}</button>
+                          ))}
+                        </div>
+                      )}
+                      {espanso && !voci && (
                         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
                           <div style={{ display: "flex", gap: 6 }}>
                             {[["incluso", true], ["escluso", false]].map(([key, val]) => (
