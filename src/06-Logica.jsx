@@ -10,6 +10,7 @@ import { estraiBackupModello, estraiBackupResto, normalizzaBackupCompleto } from
 import { scriviEsitoImport } from "./22-backup-stato";
 import { ordineAttivo, impostaOrdineAttivo, posDaRiga, colonnePosizione, payloadPosCambiate, scambiaOrdini, mapGruppoDb, colGruppo, BANDA_A, classeModelloA, ordinaClassiA, minutiInizio } from "./21-ordine";
 import { stessoHexColore, calcolaOrdineModelli, calcolaOrdineVisuale, classificaFasciaOrariaModello, calcolaOrdineRiordinoFasce, tipoProtrazionePerTitolo, impostaOrdineCalendari } from "./26-ordine-modelli";
+import { posizioniMinime, righeCambiate, chiediRinumerazione, esitoRinumerazione, LIMITE_RIGHE, PASSO } from "./68-posizioni.js";
 import { calcolaAllineamentoColori } from "./13-allinea-colori";
 import { impostaInclusioneModelloReport, statoInclusioneModelloReport } from "./27-report-modelli";
 import { meseCorrenteReport, statoInizialeMeseReport } from "./28-periodo-report";
@@ -5245,8 +5246,6 @@ const BASE_CONFIG_REPORT_KEY = "turnipm_base_conteggio_configs_v1"; // configura
 // #endregion
 
 // Postazioni dei modelli: ogni calendario ha il suo elenco, che parte da 100.
-// Distanza "normale" tra due modelli vicini: lascia buchi per inserire in mezzo.
-const PASSO_POSIZIONI = 100;
 
 // ── Inserimento di un modello negli ordini A (alfabetico) e B (orario). Indipendente da colori, fasce e Impostazioni.
 function titoloChiaveOrdine(m){ return String((m&&m.titolo)||"").trim().toUpperCase(); }
@@ -5297,28 +5296,15 @@ function posizionaInOrdine(modelliAll, nuovo, targetCalId, calendarsOrdinati, ma
   return usaAltro ? ris.map(scambiaOrdini) : ris;
 }
 
-// Posizioni di un calendario: sempre a passi di 100 (100, 200, 300...) nell'ordine dato.
-function assegnaPosizioni(ordine){
-  return ordine.map((m,i)=>PASSO_POSIZIONI*(i+1));
-}
-
-function ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId){
-  const idsTutti = new Set(calendarsOrdinati);
-  // Aggiungo in coda eventuali calendari presenti nei modelli ma assenti
-  // dall'elenco Impostazioni (caso limite), così nessun modello resta senza posizione.
-  prev.forEach(m=>{
-    const cId = m.calendarId||mainCalId;
-    if(!idsTutti.has(cId)){ idsTutti.add(cId); calendarsOrdinati = [...calendarsOrdinati, cId]; }
-  });
+// Cambia SOLO i calendari indicati. modo: "converti" (spostamenti: converte la numerazione vecchia),
+// "tutto" (riordino completo); senza modo ritocca il minimo indispensabile (vedi 68-posizioni.js).
+function ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId, modo){
   const nuoviValori = new Map();
-  for(let i=0; i<calendarsOrdinati.length; i++){
-    const cId = calendarsOrdinati[i];
-    const ordineBlocco = ordiniPerCalendario.has(cId)
-      ? ordiniPerCalendario.get(cId)
-      : calcolaOrdineModelli(prev.filter(m=>(m.calendarId||mainCalId)===cId));
-    const valori = assegnaPosizioni(ordineBlocco);
-    ordineBlocco.forEach((m, idx)=>{ nuoviValori.set(m.id, valori[idx]); });
-  }
+  ordiniPerCalendario.forEach((ordine)=>{
+    const valori = modo==="tutto" ? ordine.map((m,i)=>PASSO*(i+1))
+      : posizioniMinime(ordine.map(m=>m.sortOrder||0), modo==="converti");
+    ordine.forEach((m, i)=>{ nuoviValori.set(m.id, valori[i]); });
+  });
   return prev.map(m=> nuoviValori.has(m.id) ? {...m, sortOrder:nuoviValori.get(m.id)} : m);
 }
 
@@ -5394,7 +5380,7 @@ const importsRecenti = useMemo(()=>{
     [riordinato[idx], riordinato[vicinoIdx]] = [riordinato[vicinoIdx], riordinato[idx]];
     const calendarsOrdinati = store.calendars.map(c=>c.id);
     const ordiniPerCalendario = new Map([[calIdFiltro, riordinato]]);
-    return ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId);
+    return ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId, "converti");
   }
 
   // -- Trascina un modello (drag & drop) fino alla posizione esatta di
@@ -5434,7 +5420,7 @@ const importsRecenti = useMemo(()=>{
     riordinato.splice(targetIdx, 0, tolto);
     const calendarsOrdinati = store.calendars.map(c=>c.id);
     const ordiniPerCalendario = new Map([[calIdFiltro, riordinato]]);
-    return ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId);
+    return ricalcolaPosizioniGlobali(prev, calendarsOrdinati, ordiniPerCalendario, mainCalId, "converti");
   }
 
   // Salva su Supabase i modelli effettivamente cambiati (confronto tra stato
@@ -5471,9 +5457,12 @@ const importsRecenti = useMemo(()=>{
     const prev = modelliRef.current;
     const nuovo = spostaModelloPuro(prev, id, dir, calIdFiltro, idVicino);
     if(nuovo===prev) return;
+    const rinumera = righeCambiate(prev, nuovo, [id]) > LIMITE_RIGHE;
+    if(rinumera && !(await chiediRinumerazione())) return;
     modelliRef.current = nuovo;
     setModelli(nuovo);
-    saveToLocalStorage(undefined, undefined, nuovo); // il riordino deve restare dopo il riavvio
+    const salvato = saveToLocalStorage(undefined, undefined, nuovo); // il riordino deve restare dopo il riavvio
+    if(rinumera) esitoRinumerazione(salvato);
     segnalaModificaOrdineModelli();
     await salvaModifichePosizioni(prev, nuovo);
   }
@@ -5482,9 +5471,12 @@ const importsRecenti = useMemo(()=>{
     const prev = modelliRef.current;
     const nuovo = trascinaModelloPuro(prev, srcId, dstId, calIdFiltro);
     if(nuovo===prev) return;
+    const rinumera = righeCambiate(prev, nuovo, [srcId]) > LIMITE_RIGHE;
+    if(rinumera && !(await chiediRinumerazione())) return;
     modelliRef.current = nuovo;
     setModelli(nuovo);
-    saveToLocalStorage(undefined, undefined, nuovo); // il riordino deve restare dopo il riavvio
+    const salvato = saveToLocalStorage(undefined, undefined, nuovo); // il riordino deve restare dopo il riavvio
+    if(rinumera) esitoRinumerazione(salvato);
     segnalaModificaOrdineModelli();
     await salvaModifichePosizioni(prev, nuovo);
   }
@@ -5702,11 +5694,14 @@ const importsRecenti = useMemo(()=>{
     } else {
       nuovoFlat = flat.map(x=>x.id===id ? mm : x); // gruppo vuoto: la posizione non cambia
     }
-    const ricalcolato = ricalcolaPosizioniGlobali(prev, store.calendars.map(c=>c.id), new Map([[calIdX, nuovoFlat]]), mainCalId);
+    const ricalcolato = ricalcolaPosizioniGlobali(prev, store.calendars.map(c=>c.id), new Map([[calIdX, nuovoFlat]]), mainCalId, "converti");
     const nuovo = ricalcolato.map(x=> (x && x.id===id) ? { ...x, [campo]: dest } : x);
+    const rinumera = righeCambiate(prev, nuovo, [id]) > LIMITE_RIGHE;
+    if(rinumera && !(await chiediRinumerazione())) return;
     modelliRef.current = nuovo;
     setModelli(nuovo);
-    saveToLocalStorage(undefined, undefined, nuovo);
+    const salvato = saveToLocalStorage(undefined, undefined, nuovo);
+    if(rinumera) esitoRinumerazione(salvato);
     segnalaModificaOrdineModelli();
     await salvaModificheModelliEGruppi(prev, nuovo, "Spostamento modello fra gruppi");
   }
@@ -5747,11 +5742,14 @@ const importsRecenti = useMemo(()=>{
     } else {
       nuovoFlat = flat.map(x=> selSet.has(x.id) ? { ...x, [campo]: dest } : x); // gruppo vuoto: le posizioni non cambiano
     }
-    const ricalcolato = ricalcolaPosizioniGlobali(prev, store.calendars.map(c=>c.id), new Map([[calIdX, nuovoFlat]]), mainCalId);
+    const ricalcolato = ricalcolaPosizioniGlobali(prev, store.calendars.map(c=>c.id), new Map([[calIdX, nuovoFlat]]), mainCalId, "converti");
     const nuovo = ricalcolato.map(x=> (x && selSet.has(x.id)) ? { ...x, [campo]: dest } : x);
+    const rinumera = righeCambiate(prev, nuovo, [...selSet]) > LIMITE_RIGHE;
+    if(rinumera && !(await chiediRinumerazione())) return;
     modelliRef.current = nuovo;
     setModelli(nuovo);
-    saveToLocalStorage(undefined, undefined, nuovo);
+    const salvato = saveToLocalStorage(undefined, undefined, nuovo);
+    if(rinumera) esitoRinumerazione(salvato);
     segnalaModificaOrdineModelli();
     await salvaModificheModelliEGruppi(prev, nuovo, "Spostamento di "+sel.length+" modelli fra gruppi");
   }
@@ -6159,6 +6157,8 @@ const importsRecenti = useMemo(()=>{
           modelloAggiornato = modelliAggiornati.find(m=>m.id===data.id) || modelloAggiornato;
         });
       }
+      const rinumera = righeCambiate(modelli, modelliAggiornati, [data.id]) > LIMITE_RIGHE;
+      if(rinumera && !(await chiediRinumerazione())) return { ok:false, errore:{ message:"Salvataggio annullato: serve la rinumerazione." } };
       if(!saveToLocalStorage(nuovoStore.events, nuovoStore.calendars, modelliAggiornati)){
         const errore = { message:"Il modello non è stato salvato sul dispositivo; backup remoto annullato." };
         segnalaErrore(errore, "Salvataggio locale modello");
@@ -6166,6 +6166,7 @@ const importsRecenti = useMemo(()=>{
       }
       setStore(nuovoStore);
       setModelli(modelliAggiornati);
+      if(rinumera) esitoRinumerazione(true);
       ensureColoreRegistrato(coloreEff, nomePredefinitoColore(coloreEff));
       if(data.titolo) registraValoreAutocomplete("titolo", (data.titolo||"").toUpperCase());
       if(data.label) registraValoreAutocomplete("nome_visualizzato", (data.label||"").toUpperCase());
@@ -6229,12 +6230,15 @@ const importsRecenti = useMemo(()=>{
       // "sparire" finché Supabase non rispondeva (o restava invisibile se
       // nel frattempo la risposta Supabase veniva considerata "uguale" alla
       // cache). Ora la cache viene aggiornata subito, come per l'update.
+      const rinumera = righeCambiate(modelli, modelliAggiornati, [idLocale]) > LIMITE_RIGHE;
+      if(rinumera && !(await chiediRinumerazione())) return { ok:false, errore:{ message:"Salvataggio annullato: serve la rinumerazione." } };
       if(!saveToLocalStorage(store.events, store.calendars, modelliAggiornati, calId)){
         const errore = { message:"Il modello non è stato salvato sul dispositivo; backup remoto annullato." };
         segnalaErrore(errore, "Salvataggio locale modello");
         return { ok:false, errore };
       }
       setModelli(modelliAggiornati);
+      if(rinumera) esitoRinumerazione(true);
       ensureColoreRegistrato(coloreEff, nomePredefinitoColore(coloreEff));
       if(data.titolo) registraValoreAutocomplete("titolo", (data.titolo||"").toUpperCase());
       if(data.label) registraValoreAutocomplete("nome_visualizzato", (data.label||"").toUpperCase());
@@ -6370,7 +6374,7 @@ const importsRecenti = useMemo(()=>{
       const delCalendario = calcolaOrdineRiordinoFasce(modelli.filter(m=>(m.calendarId||mainCalId)===cId));
       ordiniPerCalendario.set(cId, delCalendario);
     }
-    const modelliRicalcolati = ricalcolaPosizioniGlobali(modelli, calendarsOrdinati, ordiniPerCalendario, mainCalId);
+    const modelliRicalcolati = ricalcolaPosizioniGlobali(modelli, calendarsOrdinati, ordiniPerCalendario, mainCalId, "tutto");
     setModelli(modelliRicalcolati);
     saveToLocalStorage(store.events, store.calendars, modelliRicalcolati);
     await salvaModifichePosizioni(modelli, modelliRicalcolati);

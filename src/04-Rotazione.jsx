@@ -1479,7 +1479,7 @@ function diffEventi(prec, nuovo) {
 }
 
 // Postazione come si legge nel Log: A.000100, B.000200...
-const postazione = (n) => `${ordineAttivo()}.${String(n ?? 0).padStart(6, "0")}`;
+const postazione = (n, lettera) => `${lettera || ordineAttivo()}.${String(n ?? 0).padStart(6, "0")}`;
 
 function diffModelli(prec, nuovo) {
   const A = new Map((prec.modelli || []).map(m => [String(m.id), m]));
@@ -1498,6 +1498,10 @@ function diffModelli(prec, nuovo) {
     if (!soloScambio && !uguali(a.sortOrder ?? 0, b.sortOrder ?? 0)) {
       riord.push(`↕ ${nome(b)}: posizione ${postazione(a.sortOrder)}→${postazione(b.sortOrder)}`);
       if (!cambi.length) idsFac.push(id);
+    }
+    if (!soloScambio && !uguali(a.sortOrderAltro ?? 0, b.sortOrderAltro ?? 0)) {
+      const altra = ordineAttivo() === "A" ? "B" : "A";
+      riord.push(`↕ ${nome(b)}: posizione ${postazione(a.sortOrderAltro, altra)}→${postazione(b.sortOrderAltro, altra)}`);
     }
   }
   for (const [id, a] of A) if (!B.has(id)) { eli.push(`− ${nome(a)}`); ids.push(id); }
